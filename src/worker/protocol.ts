@@ -1,4 +1,5 @@
 // Worker message protocol. Names and shapes come from SPEC.md section 4; do not rename.
+// M1 change: `ready` also carries `sklearnVersion` (SPEC.md needs the same update).
 
 export type JobId = string;
 
@@ -15,7 +16,7 @@ export type Req =
 
 // Events (worker -> main)
 export type Evt =
-  | { type: "ready"; pyodideVersion: string }
+  | { type: "ready"; pyodideVersion: string; sklearnVersion: string }
   | { type: "progress"; id: JobId; stage: string; pct: number }
   | { type: "result"; id: JobId; payload: unknown }
   | { type: "error"; id: JobId; message: string };
@@ -32,7 +33,7 @@ export function isEvt(x: unknown): x is Evt {
   if (!isRecord(x)) return false;
   switch (x.type) {
     case "ready":
-      return typeof x.pyodideVersion === "string";
+      return typeof x.pyodideVersion === "string" && typeof x.sklearnVersion === "string";
     case "progress":
       return (
         typeof x.id === "string" &&

@@ -1,5 +1,5 @@
-// Production Pyodide worker. M0 handles only `init`; every other request
-// replies with an `error` saying it is not implemented yet.
+// Production Pyodide worker. Handles only `init` so far; every other request
+// replies with an `error` saying it is not implemented yet (loadCsv arrives in M2).
 import type { Evt, Req } from "./protocol";
 import { PYODIDE_INDEX_URL } from "./pyodideVersion";
 import { importPyodide, type PyodideInterface } from "./pyodideTypes";
@@ -28,10 +28,7 @@ async function init(): Promise<void> {
     await pyodide.runPythonAsync("import numpy, pandas, sklearn\nsklearn.__version__"),
   );
   console.info(`[fathom worker] Pyodide ${pyodide.version}, scikit-learn ${sklearnVersion}`);
-  // The App reads the sklearn version from this stage text (no new protocol fields in M0).
-  progress(`Imported scikit-learn ${sklearnVersion}`, 100);
-
-  post({ type: "ready", pyodideVersion: pyodide.version });
+  post({ type: "ready", pyodideVersion: pyodide.version, sklearnVersion });
 }
 
 self.onmessage = (e: MessageEvent<Req>) => {
@@ -45,5 +42,5 @@ self.onmessage = (e: MessageEvent<Req>) => {
     }
     return;
   }
-  post({ type: "error", id: req.id, message: `"${req.type}" is not implemented in M0.` });
+  post({ type: "error", id: req.id, message: `"${req.type}" is not implemented yet.` });
 };

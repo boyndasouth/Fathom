@@ -26,3 +26,6 @@ dist-ssr
 # Python
 __pycache__/
 .pytest_cache/
+
+# Generated test fixtures (npm run fixtures)
+tests/fixtures/generated/

@@ -3,7 +3,7 @@ import { isEvt } from "../src/worker/protocol";
 
 describe("isEvt", () => {
   it("accepts every valid event shape", () => {
-    expect(isEvt({ type: "ready", pyodideVersion: "314.0.8" })).toBe(true);
+    expect(isEvt({ type: "ready", pyodideVersion: "314.0.8", sklearnVersion: "1.8.0" })).toBe(true);
     expect(isEvt({ type: "progress", id: "init", stage: "Loading", pct: 40 })).toBe(true);
     expect(isEvt({ type: "result", id: "j1", payload: { a: 1 } })).toBe(true);
     expect(isEvt({ type: "result", id: "j1", payload: null })).toBe(true);
@@ -24,7 +24,8 @@ describe("isEvt", () => {
 
   it("rejects events with missing or wrongly typed fields", () => {
     expect(isEvt({ type: "ready" })).toBe(false);
-    expect(isEvt({ type: "ready", pyodideVersion: 314 })).toBe(false);
+    expect(isEvt({ type: "ready", pyodideVersion: 314, sklearnVersion: "1.8.0" })).toBe(false);
+    expect(isEvt({ type: "ready", pyodideVersion: "314.0.8" })).toBe(false);
     expect(isEvt({ type: "progress", id: "x", stage: "s" })).toBe(false);
     expect(isEvt({ type: "progress", id: "x", stage: "s", pct: Number.NaN })).toBe(false);
     expect(isEvt({ type: "result", id: "x" })).toBe(false);

@@ -1,0 +1,901 @@
+PassengerId,Survived,Pclass,Name,Sex,Age,SibSp,Parch,Ticket,Fare,Cabin,Embarked
+1,1,3,"Garrow, Mr. Dmitri",male,29,0,0,717950,22.3095,,Q
+2,1,3,"Jessop, Miss Rosa",female,17,0,0,504906,20.6709,,S
+3,1,3,"Norcott, Miss Niko",female,23.5,4,0,179171,9.0838,,S
+4,1,2,"Faulk, Miss Olga",female,,0,0,PC 14682,28.3577,,S
+5,1,3,"Tally, Mr. Sven",male,35.5,0,0,590691,19.5883,,Q
+6,0,3,"Dorrance, Mr. Niko",male,25,1,1,286258,19.1886,,S
+7,0,3,"Marsh, Mr. Jonas",male,,2,0,PC 10427,19.7484,,C
+8,1,2,"Hollis, Mrs. Ines",female,,0,2,717523,39.6569,,S
+9,1,3,"Dorrance, Mr. Niko",male,42,0,0,212420,10.9756,,S
+10,0,2,"Castell, Mr. Mira",male,56.5,2,0,287568,36.0289,,C
+11,0,3,"Marsh, Mr. Rosa",male,32,0,0,639450,15.1309,,Q
+12,1,3,"Jessop, Miss Olga",female,36.5,1,0,PC 12457,5.3994,,Q
+13,0,3,"Ivers, Mr. Greta",male,55.5,0,0,232880,15.3561,,S
+14,0,3,"Quill, Mr. Bert",male,12,0,1,306738,22.4131,,S
+15,1,1,"Norcott, Mr. Lars",male,51.5,0,2,119919,65.3665,A8,S
+16,0,3,"Quill, Mr. Greta",male,65,0,0,775225,22.2003,,S
+17,0,3,"Rendle, Mr. Ines",male,40.5,0,0,579574,22.2937,,S
+18,0,3,"Stroud, Miss Kaia",female,51.5,0,0,165259,20.4242,,S
+19,0,3,"Norcott, Mr. Bert",male,45,0,0,PC 12432,6.9512,,Q
+20,0,3,"Jessop, Mr. Lars",male,21.5,0,0,PC 17037,14.6036,,C
+21,1,1,"Abernethy, Miss Olga",female,,0,0,438291,75.9857,,S
+22,1,2,"Ellery, Miss Clara",female,47,2,1,642509,14.3649,,S
+23,0,3,"Rendle, Mr. Jonas",male,,3,0,PC 15783,5.9413,,C
+24,1,2,"Ellery, Mrs. Kaia",female,28.5,0,0,501368,24.5360,,Q
+25,0,2,"Quill, Mr. Bert",male,28.5,0,0,594035,29.9756,,Q
+26,0,3,"Marsh, Mr. Thea",male,,1,0,141038,8.6646,,C
+27,0,3,"Jessop, Mr. Niko",male,,3,3,649102,14.5858,F37,S
+28,0,3,"Pruett, Mr. Greta",male,61,0,0,508381,24.8591,F20,S
+29,1,2,"Pruett, Mr. Olga",male,13.5,0,0,PC 16157,21.2282,,S
+30,0,3,"Brandt, Mr. Mira",male,52,0,0,490397,15.5870,,S
+31,1,3,"Brandt, Mrs. Thea",female,34,3,0,PC 10311,17.6048,,S
+32,0,3,"Lomax, Mrs. Ines",female,43,0,0,275146,18.0532,F26,C
+33,0,2,"Stroud, Mr. Kaia",male,39,0,0,309969,39.3653,,S
+34,0,3,"Stroud, Mr. Greta",male,,0,0,450854,24.7745,,S
+35,1,3,"Ivers, Miss Mira",female,32.5,0,0,629259,22.9963,,C
+36,1,2,"Castell, Miss Olga",female,29.5,0,0,PC 12509,29.4714,,S
+37,0,3,"Marsh, Mr. Pavel",male,16.5,0,3,464738,24.0570,,S
+38,0,3,"Kettle, Miss Thea",female,,1,0,179179,15.4548,,S
+39,0,3,"Jessop, Mr. Kaia",male,29,0,0,614498,22.4317,,S
+40,1,1,"Tally, Mr. Olga",male,,0,0,413677,54.2417,D64,S
+41,1,2,"Ellery, Miss Viktor",female,23,1,2,475720,11.9633,,S
+42,1,1,"Ellery, Mr. Olga",male,20.5,4,0,840500,54.8951,D96,Q
+43,0,3,"Quill, Mr. Edith",male,12.5,3,0,432426,6.8158,,C
+44,0,3,"Hollis, Mr. Felix",male,33.5,0,2,PC 15741,24.0489,,S
+45,1,3,"Marsh, Mrs. Mira",female,47.5,0,1,483943,13.5073,,S
+46,0,3,"Dorrance, Mrs. Viktor",female,47,4,0,489298,20.5633,,S
+47,1,1,"Faulk, Mr. Felix",male,31,2,0,342821,101.0646,,C
+48,1,2,"Garrow, Miss Pavel",female,,1,0,765738,26.4860,,S
+49,0,3,"Tally, Mr. Sven",male,32.5,0,0,635339,12.0869,,C
+50,1,2,"Rendle, Miss Rosa",female,12.5,1,0,842173,15.1818,,S
+51,1,1,"Kettle, Mr. Thea",male,49.5,0,0,962388,157.1258,E96,S
+52,0,3,"Abernethy, Mr. Felix",male,36.5,0,0,964463,22.3188,,S
+53,1,1,"Pruett, Mrs. Dmitri",female,25,3,0,514737,90.9102,B108,S
+54,1,3,"Kettle, Mr. Pavel",male,35,3,0,126315,11.6112,,S
+55,1,3,"Faulk, Mrs. Edith",female,40.5,4,0,516393,5.0444,,S
+56,0,3,"Faulk, Mr. Viktor",male,48.5,3,2,750776,8.9040,,S
+57,1,2,"Abernethy, Miss Hugo",female,57,3,3,PC 16653,34.1058,,C
+58,0,1,"Dorrance, Mr. Lars",male,13,0,3,731771,98.6651,E90,S
+59,1,3,"Dorrance, Mrs. Kaia",female,27,1,0,460214,21.4413,,Q
+60,0,1,"Jessop, Mr. Greta",male,31,1,0,305922,36.8717,B113,S
+61,0,3,"Ellery, Mr. Edith",male,36.5,0,0,463129,7.3363,,C
+62,0,2,"Ivers, Mr. Mira",male,12.5,0,0,PC 18253,23.0174,,S
+63,0,3,"Jessop, Mr. Greta",male,45,0,0,PC 13283,9.5393,,S
+64,0,2,"Lomax, Mr. Ines",male,41.5,0,0,614505,13.7932,,S
+65,1,3,"Kettle, Mrs. Felix",female,64,4,0,886353,8.7412,,Q
+66,0,3,"Quill, Mr. Sven",male,,0,1,150536,7.1328,,S
+67,0,3,"Marsh, Mr. Thea",male,55.5,0,0,765374,7.0468,,C
+68,1,1,"Hollis, Mrs. Bert",female,11,0,0,617876,128.0236,A89,S
+69,0,1,"Ivers, Miss Bert",female,,3,0,PC 18702,72.0174,D14,S
+70,0,3,"Faulk, Mr. Niko",male,,3,0,PC 11666,23.2941,,S
+71,0,3,"Dorrance, Mrs. Bert",female,31,0,0,562349,15.2072,,S
+72,0,3,"Dorrance, Mr. Jonas",male,56.5,0,2,PC 17953,15.2364,,S
+73,1,2,"Jessop, Mrs. Jonas",female,28,0,0,352721,14.3820,,S
+74,1,2,"Orme, Mr. Kaia",male,,0,2,144432,26.1070,,S
+75,0,3,"Garrow, Mr. Sven",male,25,0,0,304630,8.6957,,S
+76,0,3,"Tally, Mrs. Felix",female,24,0,1,754335,12.3320,,S
+77,1,3,"Orme, Mrs. Dmitri",female,28,3,0,206075,6.7058,,S
+78,0,3,"Brandt, Mr. Sven",male,30.5,0,0,794870,19.2365,F13,S
+79,1,2,"Ivers, Miss Dmitri",female,41,3,0,451858,36.8977,,S
+80,1,3,"Quill, Mrs. Sven",female,27.5,4,0,601010,23.4394,,Q
+81,1,3,"Brandt, Mrs. Jonas",female,42,0,0,PC 13145,18.2059,,S
+82,0,2,"Hollis, Miss Mira",female,33,0,0,169119,17.6169,,Q
+83,1,1,"Stroud, Mrs. Viktor",female,39,0,0,745874,163.6916,D9,S
+84,1,1,"Dorrance, Mrs. Mira",female,35.5,3,0,342092,208.6414,E92,C
+85,1,2,"Marsh, Mrs. Niko",female,14.5,0,1,225570,15.1450,,S
+86,0,1,"Tally, Mr. Mira",male,,0,0,587082,150.0947,A59,C
+87,1,1,"Faulk, Mr. Rosa",male,21,2,0,268926,120.7038,C41,S
+88,0,3,"Abernethy, Mr. Lars",male,25,0,0,574138,20.9309,,S
+89,0,3,"Jessop, Mr. Clara",male,42,0,0,392144,19.5259,F31,S
+90,0,3,"Abernethy, Mrs. Anna",female,49,0,1,765860,6.1978,,Q
+91,0,3,"Ivers, Mr. Dmitri",male,37,0,0,841171,16.0608,,S
+92,1,3,"Norcott, Mr. Niko",male,17,0,0,864202,8.5134,,C
+93,0,3,"Norcott, Mr. Hugo",male,,0,0,222280,14.8285,,S
+94,0,2,"Tally, Mr. Hugo",male,32.5,0,0,545672,14.4094,,Q
+95,1,1,"Hollis, Miss Dmitri",female,,0,0,PC 11836,143.5407,B28,S
+96,0,2,"Stroud, Mr. Edith",male,47.5,0,1,404831,29.3481,,Q
+97,1,1,"Lomax, Mr. Ines",male,32.5,0,0,PC 11411,197.3788,A99,S
+98,1,3,"Stroud, Miss Viktor",female,21,1,0,293809,7.5774,,S
+99,0,2,"Abernethy, Miss Olga",female,59,0,0,534604,14.3254,,S
+100,1,3,"Kettle, Mrs. Olga",female,44,0,0,PC 10826,11.3596,,Q
+101,0,3,"Marsh, Mr. Jonas",male,38,0,0,221135,10.8201,,S
+102,1,3,"Stroud, Miss Lars",female,30.5,0,1,566091,8.0691,,S
+103,1,1,"Tally, Mr. Hugo",male,30.5,1,0,132206,182.9952,E99,S
+104,0,2,"Hollis, Mr. Bert",male,33.5,0,0,743712,36.2520,,S
+105,0,3,"Dorrance, Mr. Ines",male,35.5,0,0,PC 18813,15.7277,,C
+106,0,3,"Jessop, Mr. Dmitri",male,23,0,0,PC 15687,9.7498,F35,S
+107,0,1,"Rendle, Miss Edith",female,34.5,0,2,PC 14333,203.8170,A68,C
+108,1,1,"Lomax, Miss Dmitri",female,48,2,0,617392,38.3818,F28,S
+109,1,2,"Rendle, Mr. Jonas",male,33.5,0,0,279846,19.3624,,Q
+110,0,1,"Lomax, Mr. Kaia",male,44.5,3,0,PC 18214,216.4229,,S
+111,0,3,"Marsh, Mr. Hugo",male,,0,0,937951,21.0538,,C
+112,1,3,"Brandt, Miss Hugo",female,56,0,0,381195,18.8721,,S
+113,0,3,"Castell, Mr. Lars",male,26.5,0,0,472203,22.2773,,S
+114,1,3,"Garrow, Miss Felix",female,13,0,0,262148,12.9410,F33,S
+115,0,1,"Lomax, Mr. Bert",male,19.5,0,0,PC 12639,60.4620,C96,Q
+116,1,3,"Tally, Mr. Bert",male,50,0,0,PC 15512,11.2592,,C
+117,0,2,"Pruett, Mr. Kaia",male,29.5,0,2,705959,38.3453,,S
+118,0,3,"Tally, Mr. Kaia",male,,0,0,354312,17.9183,,S
+119,1,2,"Kettle, Mrs. Clara",female,,3,0,PC 12132,22.8026,,S
+120,0,3,"Quill, Mrs. Lars",female,26,1,1,154833,14.5867,,S
+121,1,3,"Quill, Miss Edith",female,47,2,0,958043,19.1403,,S
+122,0,3,"Ellery, Mr. Rosa",male,35,0,0,742680,20.0006,,S
+123,1,2,"Stroud, Mrs. Lars",female,40,0,0,PC 16678,20.7131,,S
+124,1,2,"Norcott, Mrs. Edith",female,37,2,0,504017,38.9534,,S
+125,0,3,"Quill, Mr. Lars",male,38.5,0,0,215062,15.3926,,S
+126,1,1,"Hollis, Mr. Olga",male,33.5,0,0,PC 18187,227.4616,B1,C
+127,1,1,"Pruett, Mr. Edith",male,47,0,0,PC 17782,208.8584,B95,Q
+128,0,1,"Pruett, Mr. Anna",male,26,0,0,558967,164.3802,B77,Q
+129,0,3,"Faulk, Miss Rosa",female,39,0,2,PC 10745,14.8795,,S
+130,0,1,"Pruett, Mr. Bert",male,25,1,0,PC 13430,69.6581,D109,S
+131,1,2,"Norcott, Mr. Dmitri",male,21,0,2,888561,21.7164,,S
+132,0,1,"Rendle, Mr. Clara",male,39.5,0,1,964469,114.4350,C28,S
+133,1,1,"Tally, Mr. Thea",male,17,0,0,PC 18943,188.0159,,C
+134,1,2,"Norcott, Mrs. Mira",female,,0,1,597665,20.3791,,C
+135,1,1,"Marsh, Mr. Bert",male,,0,0,PC 10469,106.7106,E30,S
+136,0,1,"Ellery, Mr. Niko",male,46.5,1,0,744727,76.4939,E114,S
+137,1,2,"Garrow, Mrs. Kaia",female,49.5,0,1,589530,10.9180,,S
+138,0,3,"Kettle, Mr. Pavel",male,35.5,3,0,400821,22.5286,,C
+139,0,3,"Faulk, Mr. Anna",male,45.5,0,0,396287,17.0624,,S
+140,1,1,"Rendle, Mr. Edith",male,41,0,2,629682,166.8328,E119,S
+141,0,1,"Orme, Mr. Greta",male,36,0,1,497211,70.0800,C105,
+142,1,2,"Jessop, Mr. Rosa",male,18.5,2,1,937193,22.9701,,C
+143,0,1,"Quill, Mr. Mira",male,48,1,0,413379,47.0468,B9,S
+144,0,3,"Jessop, Mr. Hugo",male,30.5,3,0,830830,20.1710,,C
+145,1,3,"Norcott, Mrs. Anna",female,25,0,0,414455,7.3306,,S
+146,0,3,"Garrow, Mr. Hugo",male,33,0,0,825937,14.3312,,C
+147,1,3,"Garrow, Mr. Pavel",male,44.5,0,0,PC 12739,14.2991,,S
+148,0,1,"Lomax, Mr. Thea",male,,0,0,571491,67.7499,A89,C
+149,0,3,"Brandt, Mr. Jonas",male,54.5,0,3,214449,6.0356,,Q
+150,0,2,"Lomax, Mr. Lars",male,58,0,0,300427,21.8137,,S
+151,0,3,"Garrow, Mr. Ines",male,59.5,0,0,386993,13.6647,,S
+152,1,1,"Jessop, Mr. Pavel",male,42,0,0,676843,83.9514,,C
+153,0,3,"Rendle, Mr. Edith",male,32,0,1,987861,11.0670,,S
+154,0,3,"Stroud, Mr. Mira",male,,2,1,669038,8.2003,,S
+155,0,1,"Norcott, Mr. Viktor",male,,0,3,PC 15896,118.5943,,C
+156,0,3,"Pruett, Mr. Edith",male,35,1,2,547345,12.6383,,S
+157,1,2,"Pruett, Miss Dmitri",female,,0,0,330047,31.9077,,S
+158,0,3,"Pruett, Mr. Jonas",male,,0,0,PC 17981,6.1558,,S
+159,1,3,"Garrow, Miss Hugo",female,39,0,0,953697,20.9827,,S
+160,0,1,"Stroud, Mr. Felix",male,30.5,1,0,PC 11588,173.8955,A112,S
+161,0,3,"Quill, Mr. Mira",male,38,0,0,843827,24.3028,,S
+162,0,2,"Pruett, Mr. Hugo",male,33,0,0,PC 18913,14.9552,,S
+163,1,3,"Brandt, Miss Jonas",female,55.5,0,0,297603,21.4537,,Q
+164,1,3,"Brandt, Mrs. Pavel",female,48.5,0,0,679521,24.3047,,S
+165,1,3,"Lomax, Miss Dmitri",female,36.5,0,0,271737,7.6126,,S
+166,0,3,"Marsh, Mr. Olga",male,35.5,0,0,552933,20.9636,,S
+167,0,1,"Hollis, Mr. Anna",male,18.5,0,0,537895,41.2638,D61,S
+168,0,3,"Garrow, Mr. Olga",male,43,0,0,PC 13606,20.0387,,S
+169,0,1,"Lomax, Mr. Felix",male,,4,1,PC 17159,198.9030,E108,S
+170,1,3,"Lomax, Mrs. Sven",female,28.5,0,0,955017,5.9632,,Q
+171,0,1,"Marsh, Mr. Felix",male,16.5,0,1,PC 14821,198.7916,B46,S
+172,1,1,"Rendle, Miss Edith",female,40.5,0,0,253943,210.6878,E73,C
+173,1,1,"Lomax, Mr. Clara",male,42,0,0,714196,211.7871,D90,Q
+174,1,1,"Castell, Mr. Anna",male,13.5,0,0,925792,72.7969,,C
+175,1,3,"Faulk, Mrs. Anna",female,37.5,0,0,PC 15097,23.5163,,S
+176,0,1,"Lomax, Mr. Sven",male,61,0,0,886864,92.3261,,S
+177,1,2,"Ellery, Mrs. Greta",female,48,0,1,714691,14.3434,,S
+178,0,3,"Tally, Mr. Niko",male,14.5,0,0,713271,10.1935,,S
+179,0,2,"Castell, Mr. Edith",male,57,0,0,927896,25.6217,,S
+180,0,3,"Dorrance, Mr. Lars",male,50,0,0,856498,23.0637,,S
+181,0,3,"Abernethy, Miss Mira",female,29.5,1,0,417873,5.9746,,S
+182,0,2,"Lomax, Mr. Sven",male,59,0,0,975023,12.8673,,C
+183,0,2,"Lomax, Mr. Greta",male,17,0,2,952974,26.8560,,S
+184,1,1,"Quill, Mrs. Pavel",female,37,0,0,230316,97.3764,D66,Q
+185,0,3,"Ellery, Mr. Felix",male,35,0,0,271631,24.9062,,S
+186,1,3,"Faulk, Miss Viktor",female,44.5,0,0,347867,18.3644,,S
+187,0,3,"Quill, Mr. Niko",male,39.5,1,0,986667,15.1036,,C
+188,0,1,"Dorrance, Mr. Jonas",male,,0,3,539028,136.8047,,S
+189,0,3,"Castell, Mr. Kaia",male,30,0,1,PC 16701,19.6207,,Q
+190,0,3,"Hollis, Mr. Viktor",male,34,0,0,269424,8.7251,,S
+191,1,3,"Ivers, Mr. Dmitri",male,37.5,0,0,283383,16.7641,,S
+192,0,2,"Castell, Mr. Thea",male,44.5,0,2,996977,24.8239,,S
+193,0,2,"Tally, Mr. Sven",male,44.5,0,0,984146,13.0206,,S
+194,0,1,"Norcott, Mr. Rosa",male,48.5,0,3,915335,124.7417,D87,S
+195,0,2,"Castell, Mr. Viktor",male,32.5,0,0,251298,20.7033,,S
+196,1,1,"Hollis, Mrs. Ines",female,25.5,0,0,PC 15720,129.8598,E19,S
+197,1,3,"Stroud, Miss Kaia",female,,4,0,485997,6.4298,,C
+198,1,3,"Jessop, Mrs. Clara",female,29.5,0,0,447851,22.5279,,S
+199,0,3,"Abernethy, Mr. Bert",male,33,0,0,340560,5.6668,,S
+200,1,2,"Ellery, Mrs. Clara",female,36.5,0,3,487773,13.7095,,S
+201,0,3,"Quill, Mr. Thea",male,25.5,0,0,413752,12.7882,,S
+202,0,2,"Brandt, Mrs. Dmitri",female,,1,0,744995,32.4861,,S
+203,0,3,"Marsh, Mr. Niko",male,41.5,0,0,115713,11.5367,,S
+204,0,1,"Ellery, Mr. Edith",male,31.5,0,2,593383,194.3205,E74,C
+205,0,3,"Lomax, Mr. Ines",male,21.5,0,0,300815,14.0876,,C
+206,1,3,"Castell, Mr. Olga",male,16.5,0,0,PC 13757,11.2741,,S
+207,0,3,"Rendle, Mr. Hugo",male,35,0,0,PC 17900,19.8425,,S
+208,0,3,"Stroud, Miss Olga",female,56,0,3,565354,6.7398,,S
+209,0,3,"Hollis, Mr. Rosa",male,39.5,0,1,460895,7.2038,,S
+210,0,3,"Quill, Mrs. Pavel",female,41,0,0,446275,11.9003,,S
+211,1,3,"Stroud, Mrs. Edith",female,,0,0,145321,21.2951,,Q
+212,0,3,"Dorrance, Mr. Mira",male,52.5,0,0,PC 17597,7.0125,,S
+213,0,1,"Orme, Mr. Ines",male,35,0,0,338848,134.0206,,S
+214,1,3,"Tally, Mr. Bert",male,,0,0,945083,10.3945,,S
+215,0,3,"Pruett, Mr. Thea",male,28.5,4,2,203044,9.6171,,C
+216,0,1,"Marsh, Mr. Edith",male,,0,0,806608,59.7684,E23,S
+217,0,3,"Brandt, Mr. Anna",male,35.5,0,0,PC 16248,24.8104,,Q
+218,0,1,"Castell, Mr. Pavel",male,33.5,0,0,491975,147.5737,D61,C
+219,0,3,"Orme, Mr. Dmitri",male,42,0,0,297571,24.5678,,S
+220,0,3,"Castell, Mr. Kaia",male,62.5,0,0,733937,19.1610,,S
+221,0,2,"Marsh, Mr. Clara",male,37.5,0,0,615083,35.3777,,C
+222,0,2,"Ivers, Mr. Felix",male,45.5,4,0,976736,21.3032,,S
+223,1,2,"Dorrance, Mr. Niko",male,41.5,3,0,335443,18.8342,,Q
+224,1,1,"Ivers, Mr. Clara",male,52,2,3,564019,213.8995,B87,S
+225,0,3,"Castell, Mr. Greta",male,56,2,2,655620,12.5996,,C
+226,0,2,"Garrow, Mr. Ines",male,42,0,0,325778,31.2088,,S
+227,0,1,"Orme, Mr. Mira",male,,2,0,175525,140.7948,C88,S
+228,0,3,"Rendle, Mr. Ines",male,45,0,0,141073,21.6060,,S
+229,1,3,"Abernethy, Miss Niko",female,47.5,0,2,805239,13.4396,,S
+230,1,1,"Rendle, Miss Bert",female,29.5,3,0,170893,199.4947,D116,S
+231,0,3,"Brandt, Mr. Viktor",male,25,0,0,PC 13083,22.1534,,S
+232,0,1,"Orme, Mr. Clara",male,30,3,1,157406,87.1524,,S
+233,0,3,"Tally, Mr. Hugo",male,,0,0,281451,12.4515,,Q
+234,1,2,"Marsh, Mr. Hugo",male,40,4,3,365552,16.1934,,S
+235,0,3,"Kettle, Miss Kaia",female,16,1,0,234480,10.6406,,S
+236,1,2,"Jessop, Miss Edith",female,,3,0,309775,25.6913,,Q
+237,1,2,"Brandt, Mr. Lars",male,28.5,0,0,437198,34.4949,,C
+238,1,2,"Abernethy, Mrs. Olga",female,47.5,0,0,709379,30.0228,,S
+239,0,3,"Quill, Mr. Clara",male,26.5,0,0,947326,5.3325,,C
+240,1,3,"Brandt, Mrs. Viktor",female,10,1,0,333826,16.8524,,S
+241,1,3,"Garrow, Mrs. Niko",female,53,2,1,282763,19.3594,,S
+242,1,2,"Brandt, Mr. Mira",male,29,0,0,149687,34.6758,,S
+243,0,3,"Ellery, Mr. Sven",male,,0,0,909390,22.3128,,S
+244,0,3,"Brandt, Mr. Dmitri",male,47.5,4,0,308922,22.5733,,S
+245,1,2,"Ellery, Mrs. Edith",female,27,0,0,120447,31.8287,,C
+246,0,3,"Stroud, Mrs. Niko",female,45,2,0,PC 13336,23.9704,,C
+247,0,1,"Pruett, Mr. Dmitri",male,,0,0,458649,97.9779,,C
+248,0,3,"Tally, Mr. Rosa",male,44,0,0,428637,5.8821,,S
+249,1,2,"Lomax, Mr. Anna",male,23.5,1,0,971460,24.5519,,S
+250,0,2,"Tally, Mr. Jonas",male,26,3,3,947591,32.4958,,C
+251,1,1,"Faulk, Mrs. Anna",female,62,2,3,619354,107.6939,,C
+252,1,3,"Pruett, Miss Viktor",female,19,0,2,739188,19.3813,,C
+253,0,3,"Kettle, Mr. Anna",male,,1,0,874199,22.3376,,S
+254,0,3,"Orme, Mr. Anna",male,64,0,3,653707,23.8355,F28,S
+255,0,3,"Marsh, Mr. Bert",male,25,4,0,809598,9.4807,,S
+256,1,1,"Lomax, Miss Thea",female,34,0,1,992215,198.4298,D25,S
+257,0,2,"Ivers, Mr. Ines",male,36,0,1,344452,16.4474,,Q
+258,1,1,"Pruett, Mrs. Bert",female,,0,0,982576,179.6127,D118,S
+259,0,3,"Castell, Mr. Pavel",male,,0,0,PC 14034,7.3992,,C
+260,0,3,"Orme, Mr. Clara",male,25.5,3,0,940199,16.9626,,S
+261,0,1,"Garrow, Mr. Olga",male,28,2,3,766656,189.6644,A65,S
+262,1,3,"Norcott, Miss Lars",female,17,0,0,883463,14.3833,,S
+263,0,1,"Kettle, Mr. Niko",male,33.5,0,0,PC 10416,41.7256,,S
+264,1,3,"Norcott, Miss Rosa",female,11.5,0,3,364055,19.2227,,S
+265,0,1,"Brandt, Mr. Edith",male,28,0,0,670412,168.6956,B89,S
+266,0,2,"Abernethy, Mr. Kaia",male,44,0,0,782428,39.3339,,C
+267,0,1,"Orme, Mr. Rosa",male,55.5,4,0,225512,38.3339,E13,Q
+268,1,3,"Faulk, Mr. Niko",male,24,0,0,909179,16.9151,,S
+269,0,3,"Faulk, Mr. Anna",male,25.5,4,0,360490,8.6497,,C
+270,1,1,"Lomax, Mrs. Clara",female,41,0,1,534597,146.5451,D98,S
+271,0,3,"Ellery, Mr. Olga",male,33.5,0,2,PC 13663,22.0428,,Q
+272,1,1,"Lomax, Miss Hugo",female,57,0,0,146668,120.7626,D57,S
+273,0,2,"Quill, Miss Clara",female,,0,3,492572,37.5649,,C
+274,0,2,"Rendle, Mr. Rosa",male,,0,0,596543,16.4837,,S
+275,0,1,"Stroud, Mr. Bert",male,30,3,0,315909,50.5914,A63,S
+276,0,3,"Lomax, Mrs. Pavel",female,,0,1,667650,10.1480,,S
+277,1,1,"Castell, Mr. Anna",male,40.5,4,0,385862,185.7523,,S
+278,0,2,"Kettle, Miss Kaia",female,52.5,3,0,605318,17.1139,,S
+279,1,1,"Abernethy, Miss Edith",female,,0,0,723122,143.4057,C58,S
+280,1,1,"Ivers, Miss Pavel",female,31,0,0,445481,200.1261,D52,S
+281,1,2,"Ellery, Mrs. Olga",female,29,2,0,903387,11.1846,,S
+282,0,3,"Lomax, Mr. Clara",male,28,0,0,473076,6.9190,,S
+283,0,3,"Stroud, Mr. Bert",male,50.5,0,3,PC 18794,16.2663,,S
+284,1,1,"Norcott, Mr. Niko",male,48.5,3,0,135316,41.1322,,Q
+285,0,3,"Stroud, Mr. Ines",male,39,0,0,PC 10811,8.9654,,S
+286,0,1,"Stroud, Mr. Clara",male,25.5,0,0,896738,219.8130,A81,S
+287,0,3,"Rendle, Mr. Pavel",male,47.5,0,0,870057,9.2333,,S
+288,0,3,"Norcott, Mr. Greta",male,44.5,2,0,892825,13.5288,,S
+289,0,3,"Castell, Mr. Rosa",male,,0,0,525664,12.6101,,S
+290,1,1,"Norcott, Mrs. Sven",female,33,0,2,PC 12668,59.2585,A94,S
+291,0,3,"Lomax, Mr. Bert",male,35.5,0,3,PC 16241,12.0569,,S
+292,0,1,"Rendle, Mr. Bert",male,,4,0,409466,171.7350,B9,C
+293,1,1,"Quill, Mrs. Dmitri",female,34,0,0,PC 14583,55.7883,A42,S
+294,1,3,"Rendle, Mrs. Anna",female,13,1,0,583589,14.1020,,Q
+295,0,2,"Hollis, Mr. Viktor",male,36.5,0,0,PC 18560,22.5393,,S
+296,0,3,"Quill, Mr. Greta",male,53.5,0,1,810557,20.0764,,S
+297,0,1,"Rendle, Mr. Kaia",male,36.5,0,1,151694,229.2981,C99,S
+298,1,3,"Quill, Miss Niko",female,43,2,0,631733,6.6679,,C
+299,1,2,"Orme, Mrs. Pavel",female,,0,0,865253,28.3911,,C
+300,0,2,"Ellery, Mr. Anna",male,14,0,2,110392,32.9668,,C
+301,0,3,"Castell, Mr. Pavel",male,,0,0,PC 15069,9.6061,,S
+302,0,2,"Marsh, Mrs. Viktor",female,58.5,0,2,PC 14127,13.1994,,S
+303,0,3,"Jessop, Mr. Felix",male,25.5,0,0,330141,7.5111,,Q
+304,1,3,"Abernethy, Mrs. Hugo",female,38.5,0,0,567979,24.3955,,S
+305,0,2,"Abernethy, Mr. Bert",male,15.5,0,0,PC 11355,25.8228,,C
+306,0,3,"Dorrance, Mr. Niko",male,43,0,0,894237,23.9809,,S
+307,0,1,"Abernethy, Mr. Kaia",male,,0,0,865777,44.7720,B65,S
+308,0,3,"Quill, Miss Ines",female,,0,0,454710,23.8180,,S
+309,1,3,"Marsh, Miss Anna",female,44.5,0,0,283083,12.7485,,S
+310,1,3,"Kettle, Mrs. Hugo",female,33,0,1,846827,6.9834,,S
+311,0,3,"Quill, Mr. Bert",male,38.5,0,0,140819,5.5435,,S
+312,0,3,"Norcott, Mr. Jonas",male,53,0,0,276995,12.6841,F27,S
+313,0,2,"Quill, Mr. Viktor",male,30.5,0,0,PC 13830,24.8213,,S
+314,0,3,"Norcott, Mr. Edith",male,42,0,0,PC 16169,21.5892,,S
+315,0,2,"Rendle, Mr. Mira",male,,0,0,467252,29.9669,,C
+316,0,1,"Ellery, Mr. Greta",male,29,0,0,PC 15710,53.2567,F20,S
+317,0,1,"Faulk, Mr. Bert",male,26,4,3,PC 18893,148.0361,B109,S
+318,0,3,"Pruett, Mr. Felix",male,47,4,0,655123,10.6230,,S
+319,1,2,"Kettle, Miss Ines",female,36,0,0,570016,18.3930,,C
+320,0,3,"Ellery, Mr. Rosa",male,36,0,0,PC 11851,24.4685,,S
+321,1,3,"Brandt, Mr. Felix",male,37.5,1,0,198990,19.3478,,C
+322,1,3,"Rendle, Miss Viktor",female,,0,0,498599,15.9871,,S
+323,0,3,"Garrow, Mr. Bert",male,27.5,0,0,187261,11.1248,,S
+324,0,3,"Marsh, Mr. Mira",male,49,0,3,487967,6.1954,,S
+325,1,1,"Tally, Mr. Jonas",male,35,0,0,291057,90.8859,F16,S
+326,0,3,"Ivers, Mr. Lars",male,30.5,1,0,167687,5.8666,,S
+327,0,2,"Tally, Mr. Bert",male,44,0,0,PC 14331,25.2696,,S
+328,0,3,"Castell, Mr. Lars",male,46.5,0,0,PC 18714,8.8160,,S
+329,0,3,"Faulk, Mr. Clara",male,23.5,0,0,912593,19.6490,,S
+330,0,1,"Hollis, Mr. Edith",male,23.5,0,0,577962,204.2699,C71,C
+331,0,3,"Ivers, Mr. Jonas",male,18.5,0,0,788591,5.4685,,S
+332,0,2,"Kettle, Mr. Jonas",male,,0,0,785577,24.7381,,C
+333,0,3,"Jessop, Mr. Olga",male,47.5,4,3,500219,22.1453,,Q
+334,0,3,"Rendle, Mr. Greta",male,19.5,0,0,269634,20.9411,,C
+335,1,2,"Kettle, Mr. Ines",male,43.5,0,3,491284,39.9194,,S
+336,0,2,"Kettle, Mr. Pavel",male,35.5,3,0,650902,36.7303,,C
+337,1,1,"Castell, Mr. Felix",male,19.5,2,0,317717,116.4293,E43,S
+338,0,3,"Abernethy, Mr. Viktor",male,20.5,2,0,PC 12350,23.4619,,S
+339,0,2,"Garrow, Mr. Clara",male,18.5,0,0,995171,27.6588,,S
+340,0,3,"Faulk, Mr. Niko",male,44.5,3,3,779870,24.4893,,S
+341,1,3,"Marsh, Mrs. Jonas",female,20.5,0,0,PC 12541,16.5566,,S
+342,0,3,"Rendle, Mr. Pavel",male,40,0,1,603491,16.9126,,S
+343,0,2,"Faulk, Mr. Dmitri",male,24.5,3,1,754226,12.0700,,S
+344,0,3,"Dorrance, Mr. Viktor",male,28.5,2,0,132208,6.8268,,S
+345,1,1,"Abernethy, Miss Felix",female,20.5,0,0,133048,108.2237,A1,S
+346,1,2,"Marsh, Miss Mira",female,,0,2,915261,31.1489,,S
+347,0,3,"Tally, Mr. Felix",male,,0,0,998945,16.9646,F38,S
+348,1,1,"Jessop, Mr. Ines",male,61.5,0,2,159671,117.6242,D85,S
+349,1,3,"Stroud, Mrs. Felix",female,44.5,1,0,PC 14984,22.1514,,S
+350,1,2,"Kettle, Mr. Greta",male,24,0,0,320632,27.3185,,S
+351,1,2,"Castell, Mrs. Edith",female,,1,3,417868,20.4057,,S
+352,1,1,"Norcott, Mrs. Greta",female,51.5,0,0,569985,42.3338,B59,S
+353,1,1,"Orme, Miss Dmitri",female,12.5,0,0,250953,108.8523,E33,S
+354,0,3,"Ivers, Mrs. Thea",female,42,0,0,PC 15225,12.6843,,C
+355,1,3,"Ivers, Mrs. Anna",female,29,2,0,537759,23.3545,,S
+356,1,1,"Kettle, Mr. Viktor",male,27,1,0,757600,224.1464,D19,S
+357,0,3,"Stroud, Mr. Mira",male,39.5,3,0,PC 12300,9.8144,,S
+358,1,1,"Orme, Mr. Pavel",male,52.5,0,0,153327,86.1827,B22,S
+359,1,3,"Norcott, Miss Mira",female,,0,0,652614,15.5532,,S
+360,0,2,"Quill, Mr. Lars",male,,0,0,PC 16573,13.9366,,C
+361,1,1,"Pruett, Mr. Hugo",male,,0,0,357233,137.7899,D103,S
+362,0,3,"Rendle, Mr. Olga",male,47,1,0,920997,10.4430,,C
+363,1,2,"Lomax, Miss Sven",female,35.5,0,0,388943,25.2578,,S
+364,0,3,"Rendle, Mr. Greta",male,26.5,0,2,888746,7.0371,,S
+365,0,1,"Marsh, Mr. Dmitri",male,29,0,0,437173,70.5821,A72,C
+366,1,3,"Orme, Miss Sven",female,44.5,1,0,486701,6.9090,,S
+367,1,1,"Abernethy, Mr. Clara",male,17,0,0,PC 10763,216.4482,A61,S
+368,1,1,"Kettle, Miss Sven",female,24,0,0,487459,214.8875,,S
+369,1,3,"Hollis, Miss Sven",female,60.5,1,3,857537,19.1206,,Q
+370,1,2,"Faulk, Mrs. Greta",female,31.5,0,1,391356,10.6255,,S
+371,1,2,"Ivers, Miss Lars",female,18.5,0,0,320032,17.6594,,Q
+372,0,2,"Abernethy, Mr. Anna",male,,0,0,715934,29.7426,,S
+373,1,3,"Rendle, Mr. Edith",male,37,3,0,806683,22.4290,,S
+374,1,1,"Hollis, Mrs. Hugo",female,,0,1,507094,141.3367,,S
+375,1,1,"Marsh, Miss Thea",female,53.5,1,0,PC 14350,152.5791,D108,S
+376,1,3,"Lomax, Mr. Jonas",male,50.5,0,0,PC 13618,20.2676,,S
+377,0,2,"Brandt, Mr. Bert",male,48.5,0,1,943950,35.2627,,S
+378,1,2,"Orme, Mr. Anna",male,,0,0,398905,29.6311,,S
+379,1,3,"Marsh, Mr. Bert",male,33,4,0,917050,23.2421,,S
+380,0,3,"Jessop, Mr. Bert",male,,0,2,498815,15.5090,,S
+381,1,1,"Castell, Mrs. Anna",female,39.5,0,3,541953,39.8061,C24,C
+382,0,3,"Abernethy, Mr. Rosa",male,40.5,0,0,482260,5.1928,,C
+383,0,3,"Castell, Mr. Olga",male,25.5,0,0,985868,10.1485,,C
+384,0,2,"Stroud, Mr. Hugo",male,40,1,0,PC 15181,23.1044,,S
+385,1,2,"Marsh, Mr. Hugo",male,47,0,0,113398,13.6779,,S
+386,1,1,"Brandt, Mr. Felix",male,57.5,0,0,975767,173.7278,A63,Q
+387,1,1,"Kettle, Mrs. Pavel",female,47,4,3,305069,78.7068,A4,S
+388,1,2,"Hollis, Mrs. Greta",female,37,0,0,802277,26.8696,,C
+389,0,2,"Brandt, Mr. Niko",male,13,4,0,346861,28.4420,,S
+390,0,1,"Orme, Mr. Jonas",male,39.5,0,3,130173,53.1839,B72,S
+391,0,2,"Marsh, Mr. Dmitri",male,36,0,0,770852,21.5694,,C
+392,1,3,"Hollis, Miss Niko",female,37.5,0,0,PC 10514,17.7017,,S
+393,1,3,"Ivers, Miss Thea",female,41,0,0,326063,22.1612,,S
+394,0,3,"Jessop, Mr. Bert",male,41,0,3,PC 18453,6.7591,,Q
+395,1,3,"Ivers, Mrs. Bert",female,44,0,0,802352,16.5351,,S
+396,1,3,"Marsh, Mr. Rosa",male,34.5,0,0,452544,19.9862,,S
+397,1,1,"Castell, Miss Edith",female,,0,0,PC 10101,110.8970,E86,S
+398,0,3,"Quill, Mr. Mira",male,57.5,0,0,251158,7.1621,,S
+399,1,3,"Ivers, Mr. Mira",male,,0,0,175691,17.0228,,S
+400,1,3,"Rendle, Mrs. Edith",female,20.5,0,0,111220,21.3482,,S
+401,1,1,"Quill, Miss Kaia",female,64,0,0,776661,38.3003,D13,C
+402,1,3,"Abernethy, Miss Ines",female,33,3,2,524701,11.5498,,C
+403,0,3,"Abernethy, Mr. Edith",male,42.5,0,0,885774,13.8211,,S
+404,0,1,"Castell, Mr. Niko",male,,1,0,593297,46.4649,,S
+405,1,1,"Brandt, Miss Mira",female,,3,1,PC 16718,92.2064,E31,S
+406,0,3,"Orme, Miss Hugo",female,25.5,3,0,109671,15.6405,,S
+407,0,3,"Hollis, Mr. Kaia",male,56.5,0,0,137930,10.1040,,S
+408,1,1,"Quill, Mrs. Anna",female,46.5,4,0,502364,50.7575,,S
+409,1,1,"Hollis, Mrs. Mira",female,30.5,0,0,744466,86.8209,A6,S
+410,1,2,"Castell, Mr. Anna",male,28.5,3,0,321091,11.8422,,Q
+411,0,2,"Hollis, Mr. Kaia",male,46,3,3,469932,12.8853,,S
+412,0,1,"Faulk, Mr. Thea",male,24.5,0,0,271809,121.4720,D115,S
+413,1,2,"Stroud, Miss Mira",female,21,1,0,190967,28.6243,,Q
+414,1,1,"Hollis, Mr. Ines",male,52.5,0,0,527777,192.0548,E85,S
+415,0,3,"Garrow, Mr. Edith",male,46,0,0,PC 17427,7.3555,,S
+416,1,3,"Pruett, Miss Edith",female,51.5,2,0,693225,18.3561,,S
+417,1,1,"Quill, Mr. Clara",male,,0,0,622969,192.6183,D49,C
+418,1,3,"Orme, Mrs. Dmitri",female,,3,2,PC 12995,22.0341,,Q
+419,0,2,"Rendle, Mr. Lars",male,44.5,4,0,480817,12.6752,,S
+420,0,1,"Garrow, Mr. Thea",male,44.5,1,0,883671,165.4698,B89,C
+421,1,3,"Castell, Mr. Thea",male,35.5,0,3,421800,20.4609,,C
+422,1,3,"Ivers, Mr. Anna",male,59.5,0,3,966020,10.6888,F2,Q
+423,0,1,"Faulk, Mr. Thea",male,30,0,1,844854,160.8226,A52,S
+424,1,1,"Kettle, Miss Kaia",female,46.5,2,1,PC 17923,200.5581,B115,S
+425,0,1,"Kettle, Mr. Dmitri",male,46,0,0,483356,71.5498,B12,S
+426,0,2,"Lomax, Mr. Edith",male,14.5,0,0,PC 14513,13.8553,,S
+427,1,3,"Dorrance, Mr. Hugo",male,,0,0,250562,8.9942,,S
+428,1,2,"Faulk, Mrs. Ines",female,14.5,0,0,676427,10.9853,,S
+429,1,3,"Norcott, Mrs. Clara",female,,2,0,889286,22.1224,,S
+430,1,1,"Lomax, Mr. Anna",male,46,2,0,PC 12266,143.7526,D9,S
+431,0,3,"Garrow, Miss Viktor",female,,3,0,524724,11.6993,,C
+432,1,3,"Tally, Mrs. Bert",female,32.5,2,0,954269,6.5752,,S
+433,0,3,"Jessop, Mr. Niko",male,33,1,0,PC 15692,10.3836,,Q
+434,1,1,"Rendle, Miss Viktor",female,37.5,2,0,707473,198.1655,,S
+435,0,2,"Abernethy, Mr. Bert",male,35,0,3,516411,30.6256,,C
+436,0,3,"Garrow, Mr. Ines",male,38,0,0,416531,23.5009,,S
+437,0,2,"Dorrance, Mr. Pavel",male,31.5,0,0,PC 12818,11.2473,,S
+438,0,3,"Ellery, Mr. Thea",male,,0,0,466048,18.2692,,S
+439,1,1,"Hollis, Mr. Anna",male,,2,0,788433,183.4632,,S
+440,0,3,"Dorrance, Mr. Bert",male,52,0,0,613763,8.5376,,S
+441,1,2,"Castell, Mr. Bert",male,,0,0,PC 16733,17.6313,,S
+442,0,3,"Faulk, Mrs. Thea",female,13.5,0,0,951583,11.7847,,S
+443,0,3,"Castell, Mr. Dmitri",male,21,0,0,196928,24.5698,,S
+444,0,3,"Marsh, Mrs. Thea",female,15.5,0,0,676452,11.6605,,C
+445,1,1,"Jessop, Mr. Bert",male,34.5,0,0,PC 16977,128.5624,D101,S
+446,0,1,"Rendle, Mr. Bert",male,40,0,0,613779,113.5742,D33,C
+447,1,3,"Castell, Miss Pavel",female,30,0,3,579388,13.8386,,S
+448,0,1,"Quill, Mr. Hugo",male,46,1,1,PC 12149,194.6943,D26,S
+449,0,3,"Garrow, Mr. Dmitri",male,56.5,0,0,175560,22.4582,,S
+450,1,3,"Dorrance, Mrs. Jonas",female,34,0,0,131707,12.0305,,S
+451,1,3,"Pruett, Miss Sven",female,,0,0,237201,14.2454,,C
+452,1,3,"Marsh, Miss Ines",female,,0,0,PC 17583,20.2138,,Q
+453,0,2,"Dorrance, Mr. Anna",male,25.5,3,0,624892,35.8854,,Q
+454,1,1,"Ivers, Mrs. Felix",female,,4,2,814154,30.1225,B37,S
+455,0,2,"Kettle, Mr. Dmitri",male,,0,0,927382,31.6105,,S
+456,1,2,"Garrow, Mr. Jonas",male,,0,0,699991,24.5967,,S
+457,1,2,"Jessop, Mr. Felix",male,53.5,2,2,408385,39.8811,,S
+458,0,1,"Faulk, Mr. Niko",male,36.5,0,3,PC 12125,168.0487,E115,S
+459,0,3,"Dorrance, Miss Viktor",female,41.5,0,0,344932,12.4031,,S
+460,0,3,"Garrow, Mr. Thea",male,59,0,0,862544,7.2793,,S
+461,0,3,"Abernethy, Mrs. Bert",female,44,0,0,886560,24.0987,,C
+462,1,2,"Jessop, Mr. Bert",male,,0,3,990558,14.0207,,S
+463,1,3,"Pruett, Mr. Pavel",male,,0,0,103381,9.1872,,S
+464,0,2,"Ellery, Mr. Hugo",male,,0,0,965745,21.8477,,S
+465,1,3,"Jessop, Miss Lars",female,37,0,3,324791,22.6803,,S
+466,0,2,"Faulk, Mr. Lars",male,63,0,0,PC 10674,30.7523,,S
+467,0,3,"Norcott, Mr. Niko",male,49,0,0,202280,21.8174,,S
+468,0,3,"Garrow, Mr. Clara",male,25.5,0,3,646253,17.9693,,S
+469,0,1,"Garrow, Mr. Rosa",male,23.5,2,0,PC 17294,202.7362,E17,S
+470,1,1,"Ellery, Mrs. Mira",female,,4,0,930961,177.2349,B72,S
+471,0,3,"Garrow, Mrs. Felix",female,48.5,0,1,PC 12430,10.3531,,S
+472,0,3,"Stroud, Mr. Rosa",male,33,3,0,448971,24.7070,,C
+473,0,2,"Castell, Mr. Kaia",male,52,0,0,619470,15.4391,,S
+474,0,1,"Marsh, Mrs. Kaia",female,36.5,0,0,738988,221.0071,E36,S
+475,1,2,"Ivers, Miss Dmitri",female,,0,1,759828,33.0234,,C
+476,0,3,"Jessop, Mr. Thea",male,16.5,0,0,273277,12.4143,,S
+477,1,3,"Garrow, Miss Felix",female,,0,0,998751,5.9112,,S
+478,1,3,"Ellery, Miss Olga",female,46.5,0,0,990262,21.0975,,S
+479,0,3,"Norcott, Mr. Jonas",male,20.5,0,0,815209,19.0497,,S
+480,1,1,"Kettle, Mr. Dmitri",male,62,2,0,612041,125.0124,D43,S
+481,0,3,"Lomax, Mr. Jonas",male,35.5,4,3,994303,14.8794,,S
+482,0,1,"Rendle, Mr. Sven",male,39.5,1,1,266955,124.4340,,S
+483,0,1,"Garrow, Mr. Rosa",male,37.5,2,3,741306,159.6258,A44,C
+484,0,3,"Quill, Mr. Anna",male,18.5,0,3,877434,24.8249,,Q
+485,1,3,"Ellery, Mrs. Felix",female,32.5,0,0,612435,7.6108,F13,C
+486,0,3,"Brandt, Mr. Rosa",male,47,0,0,473071,24.0354,,S
+487,0,2,"Hollis, Mr. Lars",male,44,0,0,PC 11082,38.7117,,S
+488,1,3,"Orme, Mrs. Sven",female,21.5,0,0,796542,17.5748,,S
+489,1,3,"Ellery, Mr. Anna",male,47.5,4,2,PC 18181,10.1596,,C
+490,0,2,"Marsh, Mr. Clara",male,45,0,0,PC 17869,37.3627,,Q
+491,1,3,"Orme, Mrs. Anna",female,55,0,1,886728,11.3243,,S
+492,0,3,"Tally, Mr. Felix",male,35.5,0,0,681093,23.1626,,S
+493,0,3,"Ivers, Mr. Dmitri",male,,1,0,490382,17.3473,,S
+494,0,1,"Hollis, Mr. Edith",male,47.5,0,0,PC 10983,126.7108,B26,S
+495,1,1,"Lomax, Mrs. Pavel",female,45,0,0,716042,151.2275,B81,C
+496,0,3,"Orme, Mr. Pavel",male,45.5,3,0,PC 11302,23.0297,,S
+497,0,2,"Stroud, Mr. Pavel",male,,1,0,405570,26.2143,,S
+498,0,3,"Dorrance, Mr. Rosa",male,40,0,0,276850,21.8426,,S
+499,0,2,"Abernethy, Mr. Olga",male,54.5,0,0,PC 18237,24.8980,,Q
+500,1,3,"Marsh, Miss Greta",female,,0,0,PC 12361,8.4077,,S
+501,1,1,"Dorrance, Miss Pavel",female,32.5,1,0,292280,69.0041,A72,C
+502,1,3,"Hollis, Miss Viktor",female,35.5,1,0,219820,10.5021,,S
+503,0,3,"Ivers, Mrs. Anna",female,59.5,0,3,PC 15927,8.5639,,S
+504,1,3,"Marsh, Miss Ines",female,51,3,0,523751,7.2071,,S
+505,0,3,"Ellery, Mr. Niko",male,,0,0,596280,18.6450,,C
+506,1,1,"Lomax, Miss Kaia",female,,3,1,PC 15995,193.4115,E14,S
+507,1,3,"Quill, Mrs. Greta",female,,0,0,795719,22.7700,,S
+508,1,3,"Quill, Mrs. Hugo",female,30,0,0,847086,20.6298,,S
+509,0,3,"Norcott, Mrs. Dmitri",female,36.5,0,0,818342,15.4675,,S
+510,0,2,"Jessop, Mr. Anna",male,38,0,0,543994,35.7135,,S
+511,1,3,"Hollis, Miss Jonas",female,29,0,0,PC 14335,20.8163,,S
+512,0,3,"Orme, Mr. Lars",male,42.5,0,0,683561,22.8052,F25,S
+513,1,3,"Rendle, Mrs. Thea",female,49,0,0,581063,5.2713,,S
+514,0,1,"Tally, Mr. Olga",male,47,3,0,214805,128.1502,A119,Q
+515,0,3,"Stroud, Mr. Dmitri",male,38.5,0,0,517663,6.6490,,C
+516,1,3,"Dorrance, Miss Bert",female,37.5,4,0,PC 15126,19.2973,,S
+517,0,3,"Pruett, Mr. Anna",male,30,0,0,126887,13.6302,,S
+518,1,3,"Jessop, Mrs. Rosa",female,38.5,0,0,407009,24.2716,,S
+519,1,3,"Jessop, Miss Felix",female,26.5,1,0,102081,11.3087,,S
+520,1,1,"Ivers, Mr. Mira",male,35.5,0,0,917289,49.3576,,S
+521,0,3,"Lomax, Mrs. Sven",female,46.5,1,0,PC 10572,8.9710,,S
+522,0,2,"Garrow, Mr. Thea",male,49.5,0,1,PC 17040,20.2883,,S
+523,1,3,"Jessop, Mrs. Greta",female,34.5,0,0,395466,16.7489,,S
+524,0,1,"Jessop, Mr. Rosa",male,58.5,3,0,PC 18952,70.0876,A93,S
+525,1,1,"Jessop, Mrs. Greta",female,,2,0,457968,220.6521,B66,S
+526,0,1,"Hollis, Miss Bert",female,35.5,1,0,502910,141.9711,D94,S
+527,0,1,"Garrow, Mrs. Dmitri",female,36.5,0,2,604510,70.2193,,S
+528,1,1,"Norcott, Mrs. Niko",female,62.5,4,0,561406,147.1748,,S
+529,1,3,"Abernethy, Mrs. Sven",female,28,0,0,145150,16.6097,,S
+530,0,3,"Norcott, Mr. Kaia",male,53.5,0,2,707036,14.4550,,C
+531,0,1,"Stroud, Mr. Mira",male,44,0,0,295254,33.8551,A99,C
+532,0,2,"Marsh, Mr. Pavel",male,52,0,1,495911,39.7533,,S
+533,1,1,"Marsh, Mrs. Greta",female,40,0,3,PC 11188,215.2510,,S
+534,1,2,"Quill, Mrs. Bert",female,42,0,3,153629,35.0713,,S
+535,0,2,"Hollis, Miss Lars",female,41,0,0,897380,39.0441,,S
+536,0,3,"Abernethy, Mr. Jonas",male,54.5,0,1,403361,12.4534,,S
+537,1,2,"Orme, Mr. Dmitri",male,37,0,3,481234,14.7990,,S
+538,0,3,"Brandt, Mrs. Sven",female,,0,0,632540,18.9384,,S
+539,0,3,"Lomax, Mr. Bert",male,,0,0,934902,24.5060,,S
+540,1,2,"Kettle, Miss Jonas",female,38,0,0,241890,19.9377,,Q
+541,1,3,"Marsh, Mrs. Lars",female,49,2,1,799649,24.5550,,C
+542,1,1,"Kettle, Mr. Hugo",male,50.5,0,0,383079,71.7170,B16,S
+543,0,1,"Garrow, Mr. Sven",male,41.5,0,0,822625,200.8936,D14,S
+544,0,3,"Garrow, Mr. Anna",male,13,3,0,PC 17862,23.0870,,S
+545,0,3,"Hollis, Mr. Lars",male,49.5,3,0,102929,21.8600,,S
+546,0,1,"Abernethy, Mr. Viktor",male,37.5,0,0,870147,130.6775,E80,S
+547,1,1,"Brandt, Mrs. Felix",female,27,0,2,875861,207.3783,B114,S
+548,1,1,"Marsh, Mr. Dmitri",male,44,2,1,146323,39.1921,D78,S
+549,0,3,"Norcott, Mr. Anna",male,47,0,0,821359,19.1505,,S
+550,1,3,"Lomax, Miss Ines",female,,1,0,486144,20.9547,,C
+551,0,3,"Pruett, Mr. Jonas",male,32,0,0,803260,20.7592,,C
+552,1,3,"Rendle, Mr. Lars",male,41.5,0,0,PC 16559,13.9894,,S
+553,1,1,"Orme, Miss Anna",female,45,0,0,408073,193.4496,A67,S
+554,0,1,"Stroud, Mr. Rosa",male,47,0,0,536565,170.1505,,S
+555,0,3,"Lomax, Mr. Dmitri",male,,1,0,677184,10.0695,,S
+556,0,3,"Faulk, Mr. Viktor",male,37.5,0,0,691309,24.6608,,S
+557,0,3,"Ellery, Mr. Edith",male,41.5,0,0,PC 13690,17.0919,,S
+558,0,3,"Dorrance, Mr. Mira",male,39,1,0,986251,17.4552,,Q
+559,0,3,"Hollis, Mr. Edith",male,49.5,0,0,125664,18.8282,,Q
+560,1,1,"Marsh, Miss Sven",female,43,0,0,334718,64.9824,C107,S
+561,1,3,"Tally, Miss Rosa",female,26,4,0,PC 16058,11.3946,,Q
+562,0,2,"Brandt, Mrs. Clara",female,52,4,0,980821,23.2909,,S
+563,1,1,"Jessop, Mr. Clara",male,39.5,4,0,778624,74.8706,B42,Q
+564,0,2,"Dorrance, Miss Ines",female,,0,0,PC 12658,17.8859,,S
+565,0,3,"Jessop, Mr. Olga",male,57.5,0,1,377925,11.4233,,C
+566,1,3,"Tally, Mrs. Mira",female,39,0,0,946350,20.2931,,Q
+567,0,3,"Brandt, Mr. Lars",male,33.5,0,0,661055,9.4761,,C
+568,0,2,"Quill, Mr. Rosa",male,,0,0,283250,11.4031,,S
+569,0,3,"Pruett, Mr. Lars",male,20,0,0,206972,7.1195,,S
+570,0,3,"Quill, Mr. Jonas",male,31,1,0,279064,18.4546,,S
+571,0,3,"Norcott, Mr. Pavel",male,40,0,0,689546,10.9171,,S
+572,0,1,"Marsh, Mr. Niko",male,60.5,0,0,PC 13483,140.7477,E100,S
+573,1,2,"Jessop, Mr. Anna",male,24,1,0,PC 16953,19.0792,,S
+574,0,3,"Castell, Mr. Sven",male,28.5,0,0,931783,10.2661,,S
+575,0,3,"Tally, Mr. Olga",male,,0,1,PC 11153,9.9705,,Q
+576,0,1,"Pruett, Mr. Edith",male,55.5,0,0,611972,211.5207,E115,S
+577,0,1,"Abernethy, Mr. Jonas",male,23.5,1,0,743443,87.9282,C100,C
+578,1,2,"Ellery, Miss Felix",female,48.5,0,3,870321,25.5275,,S
+579,1,3,"Abernethy, Mrs. Felix",female,36,0,0,917645,21.5889,,S
+580,1,2,"Rendle, Mr. Ines",male,32.5,0,0,701190,26.7494,,Q
+581,0,3,"Dorrance, Miss Sven",female,43,3,0,973734,13.8479,,S
+582,0,2,"Stroud, Mr. Lars",male,,0,0,671618,25.5974,,S
+583,0,3,"Ivers, Mr. Viktor",male,25,0,0,PC 14819,10.0901,,C
+584,1,3,"Abernethy, Miss Dmitri",female,,0,0,PC 13165,6.1625,,S
+585,0,3,"Faulk, Mrs. Edith",female,21,2,0,647851,21.3545,,C
+586,1,1,"Brandt, Mr. Thea",male,62,3,0,PC 13047,96.4639,E92,S
+587,0,2,"Abernethy, Mr. Ines",male,25.5,0,0,882575,24.9494,,S
+588,1,1,"Hollis, Miss Olga",female,52,0,0,PC 13354,30.5263,C73,S
+589,1,2,"Kettle, Miss Rosa",female,41,1,0,345953,26.6733,,S
+590,1,1,"Dorrance, Mr. Clara",male,48,0,0,260000,180.1109,C77,S
+591,0,2,"Ivers, Mr. Bert",male,,0,0,680047,14.9384,,Q
+592,1,1,"Tally, Mr. Sven",male,,0,0,538092,165.0141,,C
+593,1,3,"Brandt, Mrs. Thea",female,34.5,0,0,711126,14.6936,,S
+594,0,3,"Faulk, Mr. Viktor",male,25,0,0,456416,12.2086,,S
+595,0,3,"Orme, Mr. Ines",male,52,0,0,661358,9.9456,,S
+596,1,1,"Norcott, Mr. Edith",male,62,2,0,948271,219.6534,,S
+597,1,1,"Rendle, Miss Thea",female,45.5,0,1,824299,189.0352,,C
+598,1,3,"Hollis, Mrs. Kaia",female,37.5,2,0,914750,23.6653,,C
+599,0,3,"Dorrance, Miss Jonas",female,42,0,0,PC 14743,17.8446,,Q
+600,1,3,"Quill, Miss Sven",female,29.5,2,0,616083,5.9388,,S
+601,0,3,"Castell, Mr. Niko",male,62.5,1,0,784058,5.8596,,S
+602,1,1,"Hollis, Miss Greta",female,,0,0,817140,37.2100,A113,S
+603,1,2,"Castell, Miss Ines",female,19,3,0,PC 14093,27.5795,,S
+604,1,3,"Ivers, Mr. Anna",male,,0,0,586462,11.1853,,Q
+605,0,3,"Jessop, Miss Ines",female,37,0,2,269374,14.9279,,S
+606,1,1,"Hollis, Mrs. Hugo",female,47.5,0,2,646453,227.5658,,S
+607,0,2,"Pruett, Mr. Greta",male,60.5,3,0,PC 15124,38.9067,,S
+608,1,3,"Quill, Mrs. Clara",female,64.5,0,1,PC 17229,22.8715,,S
+609,0,2,"Abernethy, Mr. Lars",male,27,0,0,353345,20.9673,,S
+610,1,3,"Brandt, Mrs. Mira",female,44.5,0,0,PC 17323,18.0523,,C
+611,0,3,"Jessop, Mr. Thea",male,40.5,4,3,345711,18.9166,,S
+612,1,2,"Garrow, Miss Felix",female,24,0,0,996186,14.9342,,S
+613,0,2,"Orme, Mr. Sven",male,52,0,0,857188,25.0186,,S
+614,1,1,"Brandt, Miss Pavel",female,41,0,0,182192,71.8145,B93,S
+615,0,1,"Dorrance, Mr. Viktor",male,,0,0,PC 17628,203.9550,,S
+616,1,1,"Rendle, Mrs. Niko",female,,0,0,187061,211.4062,A4,S
+617,1,1,"Kettle, Mr. Anna",male,,0,0,338557,156.6263,C58,C
+618,1,1,"Tally, Mr. Bert",male,,0,0,883722,82.4562,A113,Q
+619,0,1,"Marsh, Mr. Hugo",male,51,0,0,851593,60.3666,A25,Q
+620,0,1,"Hollis, Mr. Bert",male,47,0,0,249550,73.8085,E94,C
+621,1,2,"Dorrance, Miss Lars",female,39.5,0,0,998342,25.3992,,C
+622,1,3,"Stroud, Mr. Felix",male,31.5,0,1,768158,13.2912,,S
+623,0,1,"Ellery, Mr. Hugo",male,51.5,0,0,135192,46.5286,E4,S
+624,1,1,"Rendle, Mrs. Sven",female,29.5,0,1,502908,33.8958,A91,S
+625,0,1,"Stroud, Mr. Lars",male,,0,0,PC 15655,61.2455,E101,S
+626,0,3,"Stroud, Mr. Rosa",male,39.5,0,0,460979,6.9496,,S
+627,0,2,"Ellery, Mr. Rosa",male,37.5,0,0,195967,23.7766,,S
+628,0,3,"Castell, Mr. Jonas",male,,0,0,423282,22.7767,,Q
+629,0,2,"Garrow, Mr. Edith",male,21,1,0,395973,32.4699,,S
+630,0,1,"Norcott, Mr. Hugo",male,20.5,4,0,339001,217.8854,E75,S
+631,1,1,"Jessop, Mr. Anna",male,32.5,3,0,PC 18543,124.4299,,C
+632,1,2,"Orme, Mr. Clara",male,32.5,0,1,568076,33.1323,,S
+633,1,3,"Ellery, Miss Olga",female,39.5,0,0,896673,23.0377,,Q
+634,1,3,"Norcott, Miss Kaia",female,45.5,4,0,703746,18.9047,,C
+635,0,3,"Lomax, Mr. Felix",male,51.5,1,1,263638,7.2165,,S
+636,0,3,"Dorrance, Mr. Bert",male,28.5,0,0,PC 16922,7.7333,,S
+637,1,3,"Hollis, Mr. Felix",male,33.5,1,0,PC 10258,21.7768,,S
+638,0,3,"Ivers, Mr. Thea",male,38.5,0,0,PC 10305,19.6993,,Q
+639,1,3,"Ivers, Miss Mira",female,36,1,1,484223,10.1590,,Q
+640,0,2,"Dorrance, Mr. Olga",male,52,0,0,512122,34.1321,,Q
+641,0,3,"Ivers, Mr. Greta",male,26,0,0,925215,23.5304,,S
+642,0,3,"Abernethy, Mr. Niko",male,45.5,0,0,645948,14.5051,,S
+643,0,3,"Pruett, Mr. Felix",male,27.5,2,0,150548,20.3523,,S
+644,0,3,"Kettle, Mr. Jonas",male,53.5,0,0,PC 14366,24.5399,F3,S
+645,1,3,"Abernethy, Miss Niko",female,27.5,4,0,145613,15.6815,,S
+646,0,2,"Kettle, Mr. Rosa",male,27,0,1,PC 17336,32.0446,,S
+647,0,2,"Faulk, Mr. Jonas",male,60.5,0,0,932642,19.0527,F34,C
+648,1,1,"Tally, Mr. Kaia",male,39.5,0,0,PC 14745,188.2660,,S
+649,0,3,"Pruett, Miss Felix",female,41.5,0,0,637156,10.5246,,S
+650,1,2,"Pruett, Mr. Mira",male,31,0,0,818183,12.2760,,S
+651,1,1,"Kettle, Mr. Greta",male,19,0,1,PC 14405,116.3016,C1,C
+652,0,2,"Stroud, Mr. Jonas",male,41,0,0,973988,14.1538,,Q
+653,1,2,"Tally, Mrs. Ines",female,29.5,0,2,384211,12.9063,,S
+654,0,2,"Stroud, Mr. Hugo",male,20,0,0,200409,13.6697,,S
+655,1,3,"Garrow, Mrs. Viktor",female,34,1,0,157001,14.5206,,S
+656,0,1,"Quill, Mr. Mira",male,,1,0,493988,227.8557,C101,S
+657,1,3,"Abernethy, Miss Kaia",female,,0,0,PC 14659,5.0192,,S
+658,0,3,"Ivers, Mrs. Ines",female,48,1,0,PC 15811,22.1199,,S
+659,1,3,"Ivers, Mrs. Jonas",female,,0,0,746595,20.1586,,S
+660,0,2,"Kettle, Mr. Niko",male,34.5,0,0,PC 16387,16.0033,,S
+661,1,1,"Stroud, Mrs. Anna",female,30,3,3,PC 16769,193.6003,,S
+662,1,3,"Marsh, Mrs. Edith",female,41.5,0,2,877044,6.6011,,S
+663,0,2,"Tally, Miss Niko",female,24.5,4,3,701542,33.3639,,S
+664,0,2,"Tally, Mr. Clara",male,52,0,0,772351,36.5021,,C
+665,1,1,"Dorrance, Mr. Greta",male,38,3,0,116593,112.1063,C100,S
+666,0,2,"Ivers, Miss Greta",female,,0,3,PC 15793,28.8716,,S
+667,0,3,"Quill, Mr. Anna",male,17.5,1,1,898043,18.2253,,C
+668,1,2,"Kettle, Mr. Hugo",male,31,0,3,326293,29.4835,,S
+669,0,3,"Stroud, Mr. Niko",male,48,0,0,952201,23.1420,,S
+670,0,2,"Pruett, Mr. Ines",male,24,0,0,PC 18439,20.2908,,S
+671,1,3,"Garrow, Miss Greta",female,38.5,0,2,PC 12052,14.7397,F13,S
+672,0,3,"Ivers, Mr. Jonas",male,23.5,0,0,918818,16.9194,,S
+673,1,1,"Ivers, Miss Dmitri",female,,0,3,692018,225.5005,D5,C
+674,0,3,"Faulk, Mr. Kaia",male,48.5,3,2,500699,24.4229,,S
+675,0,3,"Lomax, Mr. Edith",male,,0,0,773801,14.0461,,Q
+676,1,3,"Faulk, Mrs. Edith",female,48.5,0,0,624539,14.9404,F18,S
+677,0,3,"Pruett, Mr. Olga",male,44.5,0,0,PC 14284,22.7420,,Q
+678,0,2,"Quill, Mr. Felix",male,49.5,0,0,343656,20.0297,,S
+679,1,3,"Marsh, Miss Lars",female,32,1,0,107120,20.0389,,S
+680,0,3,"Quill, Mr. Felix",male,,0,1,PC 10514,17.6264,,S
+681,0,2,"Hollis, Mr. Felix",male,40.5,1,0,616350,34.1333,,S
+682,0,3,"Tally, Mr. Bert",male,17,0,0,249378,12.1015,,C
+683,0,3,"Faulk, Mr. Clara",male,33,3,0,406763,18.4172,,Q
+684,0,2,"Rendle, Mrs. Jonas",female,58,0,0,351468,36.0873,,C
+685,1,2,"Rendle, Mrs. Rosa",female,45,0,3,322895,11.7213,,C
+686,0,2,"Tally, Miss Edith",female,30.5,0,0,310527,13.0129,,S
+687,0,3,"Garrow, Miss Thea",female,38.5,0,0,414251,6.9589,,Q
+688,0,3,"Lomax, Mr. Dmitri",male,37,0,0,PC 10935,14.0421,,S
+689,0,3,"Kettle, Mr. Pavel",male,53.5,0,0,PC 11697,18.2003,,C
+690,1,1,"Jessop, Mrs. Ines",female,53,0,3,209910,189.4491,D71,S
+691,0,3,"Jessop, Miss Anna",female,,0,0,473778,12.3694,,C
+692,0,3,"Brandt, Mr. Felix",male,,0,0,611630,6.2170,,S
+693,1,1,"Norcott, Mrs. Sven",female,41,0,0,903155,206.0510,C15,S
+694,0,2,"Lomax, Mr. Niko",male,,0,0,304768,16.2841,,S
+695,0,2,"Hollis, Mr. Mira",male,27,0,0,PC 14743,16.1374,F31,S
+696,0,3,"Norcott, Mr. Kaia",male,37,0,0,PC 11817,13.8474,,S
+697,1,2,"Garrow, Mr. Felix",male,,0,0,PC 14637,15.6437,,S
+698,1,3,"Norcott, Miss Clara",female,31,0,0,PC 17730,16.2347,,C
+699,0,3,"Tally, Mr. Anna",male,56,2,3,628764,17.4865,,Q
+700,0,3,"Tally, Miss Greta",female,60,4,0,973434,21.2603,,S
+701,0,2,"Rendle, Mr. Jonas",male,32.5,3,0,136033,20.0158,F7,C
+702,0,3,"Rendle, Miss Jonas",female,35.5,0,0,PC 10056,24.4862,,S
+703,1,1,"Stroud, Mr. Mira",male,38,0,0,601617,208.1711,E31,S
+704,0,2,"Orme, Mr. Niko",male,,2,0,545845,21.2073,,S
+705,1,3,"Jessop, Mrs. Dmitri",female,33.5,0,0,PC 15247,18.9387,,S
+706,0,2,"Faulk, Mr. Jonas",male,29,0,3,PC 18381,37.0729,,S
+707,1,1,"Jessop, Mr. Bert",male,28,0,0,330641,95.4614,,S
+708,1,3,"Castell, Mr. Hugo",male,30.5,0,2,PC 14933,17.1519,,S
+709,1,1,"Ivers, Miss Dmitri",female,31.5,0,0,639443,54.9843,E93,Q
+710,1,2,"Quill, Mrs. Kaia",female,52,0,0,626589,14.5899,,S
+711,0,2,"Castell, Mr. Dmitri",male,,0,0,181181,11.0114,,S
+712,1,1,"Stroud, Mrs. Hugo",female,,1,0,500125,89.0464,,S
+713,0,1,"Hollis, Miss Hugo",female,25.5,2,0,282236,188.9219,E94,Q
+714,0,3,"Norcott, Mr. Olga",male,55.5,0,0,365834,17.6418,,S
+715,0,1,"Quill, Mr. Mira",male,17,1,2,885968,35.1810,C65,S
+716,1,1,"Quill, Mrs. Viktor",female,10.5,0,0,392205,117.3107,A89,C
+717,1,1,"Ivers, Mrs. Anna",female,38.5,0,0,908031,134.0926,B76,C
+718,0,2,"Jessop, Mr. Niko",male,43,0,0,837937,23.9655,,S
+719,0,2,"Ivers, Mr. Ines",male,14,0,0,PC 14515,12.0200,,S
+720,0,3,"Brandt, Mr. Jonas",male,,2,0,445476,9.6429,,S
+721,0,2,"Castell, Mr. Kaia",male,41.5,0,0,PC 13410,29.6857,,S
+722,0,3,"Orme, Mrs. Dmitri",female,36,0,0,819168,18.5565,,Q
+723,1,1,"Ivers, Miss Clara",female,45.5,0,0,912655,78.5110,,C
+724,0,3,"Castell, Mr. Olga",male,,3,0,268383,14.0693,,S
+725,0,3,"Pruett, Mr. Hugo",male,43.5,0,0,644002,11.4476,,S
+726,0,1,"Hollis, Mr. Sven",male,45,0,0,671045,210.4249,,S
+727,1,3,"Abernethy, Miss Viktor",female,27,3,0,581648,13.4853,,S
+728,1,2,"Quill, Mr. Anna",male,40,0,0,501926,18.3509,,S
+729,0,3,"Norcott, Mr. Jonas",male,29.5,2,3,450830,12.4539,,S
+730,0,3,"Quill, Mr. Jonas",male,45,3,0,236913,7.4872,,S
+731,1,3,"Tally, Mr. Sven",male,,0,0,PC 13570,18.4540,,S
+732,0,3,"Tally, Mr. Greta",male,15,1,2,PC 18535,11.5953,,Q
+733,0,1,"Faulk, Mr. Ines",male,,0,0,PC 13401,74.0543,F28,S
+734,0,3,"Lomax, Mr. Jonas",male,60,3,0,822194,6.1122,,S
+735,0,3,"Ivers, Mr. Hugo",male,56.5,0,0,635823,11.5240,,Q
+736,0,1,"Abernethy, Mr. Mira",male,25.5,2,0,539960,170.6916,D100,Q
+737,1,3,"Jessop, Miss Greta",female,48.5,0,3,303002,17.6858,,C
+738,0,3,"Castell, Mr. Olga",male,35.5,0,0,159493,10.6130,,S
+739,0,3,"Ellery, Mr. Lars",male,30.5,0,0,243103,24.8202,,C
+740,1,1,"Ivers, Mrs. Bert",female,29,0,3,396854,123.2128,E87,S
+741,0,1,"Orme, Mr. Viktor",male,45,0,0,581361,116.1273,B17,S
+742,0,3,"Kettle, Mr. Rosa",male,26.5,0,0,PC 18469,16.0691,,S
+743,0,1,"Orme, Mr. Clara",male,42,0,0,203252,150.3988,B111,S
+744,1,1,"Faulk, Mrs. Edith",female,40.5,0,3,691749,148.6958,A95,C
+745,1,2,"Quill, Miss Hugo",female,34.5,0,3,PC 16046,26.8181,,S
+746,1,2,"Castell, Miss Hugo",female,29.5,4,2,354864,35.9780,,S
+747,0,3,"Quill, Miss Edith",female,,4,3,574219,23.0273,,S
+748,0,3,"Hollis, Mr. Dmitri",male,42,3,0,618317,14.4609,,C
+749,0,3,"Tally, Mr. Hugo",male,57.5,2,0,686266,13.8750,,S
+750,1,2,"Marsh, Mr. Jonas",male,48,0,0,847331,20.6114,,S
+751,0,3,"Dorrance, Mr. Felix",male,,0,1,PC 15723,20.2136,,Q
+752,0,2,"Ivers, Mr. Bert",male,,0,1,924838,37.3601,,C
+753,1,1,"Garrow, Mr. Olga",male,,1,0,390733,183.3149,B34,S
+754,1,3,"Abernethy, Mr. Dmitri",male,,0,0,491102,15.5578,,S
+755,1,1,"Lomax, Mrs. Viktor",female,42,0,0,PC 15454,79.1013,,Q
+756,0,3,"Garrow, Miss Felix",female,50,0,0,767880,8.5134,,Q
+757,0,2,"Tally, Mr. Sven",male,43.5,0,0,315491,19.3432,,C
+758,0,3,"Kettle, Mr. Felix",male,30,0,0,725310,19.6057,,S
+759,0,3,"Ellery, Mr. Lars",male,41,0,2,631172,11.3567,,S
+760,0,3,"Jessop, Mr. Greta",male,49.5,0,0,155840,21.7132,,Q
+761,0,3,"Abernethy, Miss Kaia",female,57.5,0,0,728890,5.4102,,S
+762,1,3,"Rendle, Mrs. Rosa",female,16.5,4,0,705814,5.1563,,S
+763,1,1,"Ivers, Mr. Viktor",male,47.5,0,0,PC 11115,149.1206,A56,S
+764,0,3,"Stroud, Mrs. Viktor",female,29.5,4,3,PC 10041,12.9902,,S
+765,0,1,"Orme, Mr. Thea",male,19.5,0,0,424949,108.0378,A68,S
+766,0,3,"Kettle, Mrs. Anna",female,51,0,3,623219,18.6832,,Q
+767,0,3,"Brandt, Mr. Jonas",male,46,2,0,192451,24.7157,,C
+768,0,3,"Brandt, Mr. Dmitri",male,,0,0,102049,21.5833,F30,S
+769,1,1,"Tally, Mr. Niko",male,46.5,2,0,695724,50.8842,D85,S
+770,1,1,"Dorrance, Mr. Ines",male,40,1,0,988826,85.4070,D33,S
+771,0,3,"Ellery, Mr. Niko",male,54,0,0,PC 15940,23.5507,,S
+772,1,3,"Norcott, Miss Sven",female,48.5,0,0,PC 18962,22.0347,,S
+773,1,3,"Ellery, Miss Lars",female,64.5,0,0,820392,20.3485,F18,C
+774,1,2,"Kettle, Miss Dmitri",female,,0,0,PC 18807,21.0491,F20,S
+775,0,3,"Castell, Mr. Hugo",male,46.5,0,0,PC 16255,19.3107,,C
+776,1,3,"Rendle, Miss Thea",female,,3,0,573540,22.8615,,S
+777,0,3,"Faulk, Mr. Rosa",male,42.5,2,0,602210,7.5977,,S
+778,0,1,"Kettle, Mr. Dmitri",male,30.5,0,0,380145,53.3947,,S
+779,1,1,"Hollis, Miss Anna",female,50.5,3,3,738414,220.5586,,S
+780,0,3,"Ivers, Mr. Viktor",male,30,0,0,292024,23.6194,,S
+781,1,2,"Faulk, Mrs. Rosa",female,50.5,0,0,374812,25.0123,,S
+782,0,1,"Kettle, Mr. Dmitri",male,54,0,0,737711,154.9148,D32,C
+783,1,3,"Lomax, Mr. Rosa",male,39.5,2,0,260505,11.9718,F21,S
+784,1,1,"Hollis, Mr. Clara",male,31.5,0,0,633768,67.5958,D94,S
+785,0,3,"Pruett, Mr. Olga",male,40.5,4,0,PC 16470,18.1398,,S
+786,0,3,"Faulk, Mr. Niko",male,,4,0,620581,23.2015,,S
+787,0,3,"Abernethy, Mr. Niko",male,22,0,0,102163,13.1203,,Q
+788,1,1,"Rendle, Mr. Dmitri",male,15,0,0,960899,183.2325,A20,C
+789,0,3,"Abernethy, Mr. Anna",male,28,1,0,899800,10.9596,,S
+790,1,3,"Tally, Mr. Jonas",male,66,0,2,574456,23.2579,,C
+791,1,2,"Kettle, Mr. Mira",male,,0,0,311126,32.5552,,S
+792,1,2,"Kettle, Mr. Jonas",male,43.5,4,0,PC 14772,19.0278,,S
+793,1,1,"Marsh, Mr. Lars",male,37.5,0,0,386054,213.0915,E106,S
+794,0,3,"Hollis, Miss Kaia",female,37,0,0,668256,5.2957,,S
+795,1,1,"Stroud, Mr. Mira",male,25.5,0,0,PC 11675,193.7355,B42,C
+796,0,1,"Norcott, Mr. Olga",male,32.5,3,2,790654,124.6380,A113,S
+797,1,3,"Kettle, Mr. Olga",male,,0,0,575736,13.3192,,S
+798,0,2,"Jessop, Mr. Bert",male,20.5,1,3,334914,18.2790,,Q
+799,0,3,"Jessop, Mr. Dmitri",male,,0,0,188197,21.5603,,S
+800,1,3,"Castell, Miss Greta",female,38,0,3,186709,9.9905,,C
+801,0,3,"Brandt, Mr. Greta",male,39.5,0,1,623189,13.1118,,S
+802,0,3,"Brandt, Mr. Clara",male,49,0,0,168730,23.4090,,S
+803,1,3,"Garrow, Miss Greta",female,43,0,1,185196,10.9687,,S
+804,0,3,"Garrow, Mr. Felix",male,56.5,0,0,828186,15.7384,,S
+805,0,1,"Orme, Mr. Anna",male,52,0,0,724523,146.2059,D2,S
+806,0,3,"Brandt, Mrs. Edith",female,48,0,3,573705,13.1942,,S
+807,0,1,"Marsh, Mr. Thea",male,34,0,0,215802,178.6612,,S
+808,0,3,"Brandt, Mr. Lars",male,34.5,1,0,263887,22.1661,,S
+809,0,2,"Norcott, Mr. Clara",male,,0,3,553083,24.5335,,S
+810,0,1,"Abernethy, Miss Pavel",female,,0,2,PC 10078,229.8091,D77,S
+811,0,3,"Norcott, Mr. Edith",male,37.5,2,0,357383,9.3564,,S
+812,0,1,"Tally, Mr. Mira",male,,0,0,360588,91.9501,,S
+813,0,3,"Marsh, Mr. Hugo",male,44.5,0,2,974858,6.7925,,C
+814,1,2,"Brandt, Miss Viktor",female,43,0,0,939886,13.7184,,C
+815,0,3,"Ivers, Mr. Hugo",male,50,3,0,134034,20.4532,,S
+816,0,3,"Rendle, Miss Viktor",female,55,4,0,PC 12695,15.5207,,C
+817,1,1,"Hollis, Miss Ines",female,59,0,0,238647,175.5003,B12,S
+818,1,2,"Orme, Miss Hugo",female,28,2,0,612240,33.9507,,C
+819,1,1,"Dorrance, Mr. Edith",male,39,3,0,438991,166.8714,D62,C
+820,1,2,"Faulk, Mr. Anna",male,39.5,0,0,179171,38.2656,,C
+821,0,3,"Abernethy, Mr. Greta",male,,0,3,PC 11468,19.4573,,Q
+822,0,3,"Orme, Mr. Niko",male,,0,3,PC 15348,17.1326,,S
+823,0,3,"Ellery, Miss Ines",female,41.5,0,3,554480,5.1353,,Q
+824,0,1,"Castell, Mr. Bert",male,41.5,0,3,210147,133.0728,C12,S
+825,0,3,"Lomax, Mr. Dmitri",male,53,3,0,620515,14.8598,,S
+826,1,1,"Stroud, Miss Clara",female,43,0,0,PC 13439,169.6623,A2,S
+827,1,2,"Brandt, Mr. Greta",male,,0,1,835787,19.4640,,S
+828,0,1,"Faulk, Mr. Anna",male,22,4,0,401893,225.6861,B22,S
+829,1,2,"Tally, Miss Pavel",female,29,0,0,168418,34.4323,,S
+830,0,1,"Quill, Mr. Niko",male,41,0,0,PC 17331,164.6145,D46,Q
+831,1,3,"Faulk, Mrs. Hugo",female,31,0,2,942268,15.0653,,S
+832,0,3,"Ivers, Mrs. Ines",female,17,0,1,PC 10190,10.6701,,S
+833,1,2,"Stroud, Mrs. Hugo",female,31.5,1,3,161621,34.3639,,S
+834,1,1,"Jessop, Mrs. Kaia",female,28.5,2,0,112030,206.8517,D11,S
+835,1,2,"Dorrance, Miss Olga",female,28.5,1,0,643477,22.9247,,S
+836,0,3,"Ellery, Miss Jonas",female,15,0,0,131838,10.8923,,C
+837,1,1,"Jessop, Miss Lars",female,46.5,0,0,PC 13754,172.3492,,C
+838,0,3,"Marsh, Miss Felix",female,51,1,0,913633,17.7415,,C
+839,0,1,"Ivers, Mr. Hugo",male,52,0,0,680071,219.8992,A67,Q
+840,1,2,"Castell, Miss Thea",female,,0,1,916787,25.3642,,S
+841,0,1,"Ivers, Mrs. Hugo",female,38.5,1,0,471680,141.4201,B37,S
+842,0,2,"Tally, Mr. Niko",male,46.5,1,0,288957,38.6940,,S
+843,1,3,"Orme, Miss Olga",female,,3,0,214602,16.5644,,C
+844,1,2,"Stroud, Miss Greta",female,,0,0,PC 12392,12.1525,,Q
+845,1,3,"Kettle, Mrs. Greta",female,40.5,0,0,716685,24.7799,,S
+846,0,1,"Brandt, Mr. Sven",male,42,0,0,PC 12791,217.1136,D21,S
+847,0,3,"Garrow, Mr. Olga",male,23,0,0,191091,22.5224,,S
+848,1,3,"Lomax, Mrs. Sven",female,,0,0,PC 13958,5.2764,F35,S
+849,1,1,"Garrow, Miss Lars",female,22.5,0,0,PC 15084,132.8934,A42,S
+850,0,3,"Norcott, Mr. Rosa",male,53,0,0,364884,9.7220,,S
+851,1,3,"Stroud, Miss Hugo",female,21.5,1,0,PC 13379,8.3063,,S
+852,0,3,"Jessop, Mr. Jonas",male,46,0,3,456609,7.9586,,S
+853,0,2,"Tally, Mr. Pavel",male,31,0,0,474488,25.7382,,S
+854,1,3,"Hollis, Mrs. Mira",female,38.5,2,1,741402,5.1914,,C
+855,0,3,"Ivers, Miss Dmitri",female,35.5,0,0,970229,17.3592,,S
+856,1,3,"Lomax, Mr. Hugo",male,39.5,0,1,781195,18.5908,,Q
+857,1,3,"Stroud, Mr. Viktor",male,22,0,0,514867,23.6250,,S
+858,1,3,"Ellery, Mrs. Ines",female,28.5,2,1,451868,22.4598,,C
+859,0,3,"Ivers, Miss Thea",female,17,2,0,612291,7.4832,,S
+860,0,3,"Jessop, Mr. Lars",male,43.5,0,0,968804,24.3844,,S
+861,1,2,"Lomax, Mrs. Anna",female,40,0,3,PC 11247,16.5629,,S
+862,1,1,"Faulk, Mr. Olga",male,47.5,0,1,PC 13363,149.0615,A52,Q
+863,1,1,"Kettle, Mr. Hugo",male,33.5,0,0,756729,123.9402,B61,S
+864,0,1,"Castell, Mr. Jonas",male,50,0,0,453073,34.3039,E83,S
+865,1,1,"Norcott, Mr. Felix",male,32.5,4,0,402336,126.2203,D65,S
+866,0,3,"Abernethy, Miss Ines",female,16.5,4,1,430707,13.8634,,S
+867,0,3,"Brandt, Mr. Rosa",male,47.5,0,2,799088,7.8915,,C
+868,1,3,"Garrow, Mrs. Niko",female,,2,0,485611,22.8525,,S
+869,1,3,"Brandt, Miss Niko",female,29,2,2,732541,9.4673,F39,S
+870,1,1,"Quill, Mr. Mira",male,26,0,0,412138,99.6299,D36,S
+871,1,1,"Abernethy, Mrs. Jonas",female,11,3,0,PC 16763,115.5838,A38,S
+872,1,3,"Brandt, Miss Ines",female,32.5,0,0,739403,12.1667,,S
+873,0,3,"Hollis, Mr. Thea",male,,0,0,242645,22.1496,,C
+874,1,3,"Stroud, Mr. Thea",male,31.5,0,0,PC 10387,20.4723,,S
+875,1,3,"Abernethy, Mrs. Hugo",female,39.5,0,1,906504,16.3674,,C
+876,1,3,"Quill, Miss Edith",female,30.5,0,0,PC 16394,17.4822,,S
+877,0,3,"Jessop, Mr. Anna",male,,0,0,441196,6.0146,,C
+878,0,2,"Abernethy, Mr. Pavel",male,37.5,0,0,260765,14.2925,,S
+879,0,3,"Brandt, Mr. Viktor",male,33,3,0,509918,7.5707,,Q
+880,1,1,"Hollis, Mrs. Thea",female,55,0,0,215109,75.1035,C49,Q
+881,0,2,"Marsh, Mr. Viktor",male,,0,0,303123,19.3390,,C
+882,0,3,"Norcott, Mr. Olga",male,,0,0,843167,19.3986,,C
+883,0,1,"Abernethy, Mr. Rosa",male,36.5,0,0,PC 10573,40.0605,C88,S
+884,1,2,"Brandt, Miss Clara",female,56,4,0,629620,35.3544,,S
+885,0,3,"Rendle, Mrs. Jonas",female,35.5,0,0,215645,7.0141,,S
+886,0,3,"Hollis, Mr. Rosa",male,,1,0,PC 15272,7.1497,,S
+887,1,2,"Norcott, Mrs. Dmitri",female,21,0,3,307749,33.3461,,S
+888,0,3,"Garrow, Miss Greta",female,27.5,0,2,PC 11163,21.3757,,S
+889,0,2,"Hollis, Mr. Viktor",male,28,2,2,324079,28.9975,F7,S
+890,1,3,"Lomax, Mr. Dmitri",male,30,0,0,136909,23.6736,,S
+891,1,2,"Rendle, Miss Greta",female,42,0,0,PC 12218,14.1411,,S
+892,0,1,"Kettle, Mr. Rosa",male,24,0,1,PC 13344,195.0504,,C
+893,1,3,"Pruett, Miss Ines",female,39.5,0,2,265712,21.3806,,S
+894,1,1,"Stroud, Miss Jonas",female,30,0,0,938126,51.4641,D96,S
+895,1,3,"Ellery, Miss Olga",female,49.5,0,0,473623,12.3403,,Q
+896,0,3,"Rendle, Mr. Mira",male,,0,0,530388,21.1553,,S
+897,0,3,"Tally, Mr. Niko",male,35.5,0,2,PC 13682,21.5258,,S
+898,1,1,"Brandt, Mr. Ines",male,42.5,1,0,187261,34.8469,C49,S
+899,0,3,"Dorrance, Mr. Sven",male,,0,0,364659,16.4831,,S
+900,1,1,"Kettle, Mr. Dmitri",male,24.5,2,0,780278,58.8618,C72,S

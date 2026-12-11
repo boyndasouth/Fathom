@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Fathom M0 spikes (developer page)</title>
+  </head>
+  <body>
+    <main>
+      <h1>M0 spikes (developer page)</h1>
+      <p>
+        Runs SPIKE A (ONNX), B (packages) and C (performance) in a fresh Web Worker. Uses synthetic data only;
+        nothing is uploaded. Pyodide and packages are downloaded from the jsDelivr CDN, and SPIKE A asks PyPI for
+        <code>skl2onnx</code>.
+      </p>
+      <ol>
+        <li>Open DevTools, Network tab, tick <b>Disable cache</b>, then click <b>Run (cold)</b>.</li>
+        <li>Untick <b>Disable cache</b>, reload, click <b>Run (warm)</b>.</li>
+        <li>While it runs, open the browser Task Manager (Shift+Esc) and note the worker's memory.</li>
+        <li>Copy the Markdown below into <code>docs/spikes.md</code>.</li>
+      </ol>
+      <p>
+        <button id="run-cold">Run (cold)</button>
+        <button id="run-warm">Run (warm)</button>
+        <button id="copy">Copy Markdown</button>
+      </p>
+      <h2>Log</h2>
+      <pre id="log"></pre>
+      <h2>Markdown</h2>
+      <pre id="out"></pre>
+    </main>
+    <script type="module" src="/src/spikes/spike.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,228 @@
+# SPEC.md: Fathom
+
+> *"Don't just trust your model. Fathom it."*
+
+**Status:** v1 plan. **Timebox:** one week. **Owner:** solo builder.
+
+## 1. Summary
+
+Fathom is an offline, browser-based AutoML tool for **tabular data** that explains model behavior in interactive 3D. A first-time ML engineer drops in a CSV, picks a target column, and Fathom checks the data for common beginner mistakes, trains and compares several models on their own device, and shows the data, decision boundaries, hyperparameter search, and prediction errors as explorable 3D scenes. The winning model exports to ONNX (subject to a spike).
+
+**Why it stands out**
+- Private: data never leaves the device, and hosting is free static files.
+- Honest: pre-flight checks for leakage, duplicates, ID columns, and imbalance, which many AutoML tools skip.
+- Visual: 3D scenes built on the user's own data, not toy datasets.
+- Deliverable: an installable PWA anyone can open from a link.
+
+**Audience:** first-time ML engineers and visual learners.
+
+## 2. Scope
+
+### In scope (v1)
+- Input: CSV, or ZIP containing one CSV, dropped in the browser. Size guard with one-click subsampling.
+- Tasks: **classification** (binary and multiclass). **Regression is a stretch** (see Cut list).
+- Auto-preprocessing: missing-value imputation, categorical encoding, date feature extraction, with a per-column report.
+- Pre-flight checks: target leakage, duplicate rows, ID-like columns, class imbalance, "too good to be true" scores.
+- Model search with cross-validation across 3–4 families (up to 6–7 if time allows).
+- 3D scenes: data cloud, decision boundaries, hyperparameter terrain, error explorer.
+- Export: ONNX model and a test-a-row panel (subject to the ONNX spike).
+- Installable PWA, deployed on Cloudflare Pages.
+
+### Out of scope (list as "Future work" in the README)
+Images, text, audio, time series, clustering, anomaly detection, accounts, server-side storage, Kaggle API integration, Chrome extension, goal compiler (LLM-based), paid services.
+
+## 3. Hard constraints
+
+1. Tabular only.
+2. All user-data processing happens in the browser. No uploads.
+3. Free tier only.
+4. Windows development; avoid dependencies that need native compilation.
+5. Integrated graphics (Intel Iris Xe): 3D scene under about 20k points, instanced rendering, WebGL fallback. Do not run GPU-heavy training while rendering.
+6. Deterministic: fixed seeds, same input gives same output.
+
+## 4. Architecture
+
+```
+Main thread (React + R3F)                Web Worker (Pyodide)
+-------------------------                --------------------
+UI, state (zustand)        <-- messages -->   Python: pandas, numpy, scikit-learn
+3D scenes (Three.js)                          preprocessing, checks, search, projections
+DuckDB-WASM (profiling)                       ONNX export (SPIKE)
+onnxruntime-web (inference test)
+```
+
+- The worker is wrapped with Comlink (or a typed `postMessage` protocol) so the UI never blocks.
+- DuckDB-WASM handles fast CSV profiling and subsampling on the main thread or its own worker.
+- Python source lives in `/python` as plain `.py` files, fetched and written into the Pyodide filesystem at startup so they can be unit-tested outside the browser with normal pytest.
+- Projections: **UMAP-js for the display cloud** and **PCA (invertible) for decision boundaries**. The UI must label which view is which.
+
+### Worker message protocol (use these names; do not invent new ones)
+
+```ts
+type JobId = string;
+
+// Requests (main -> worker)
+type Req =
+  | { type: "init" }
+  | { type: "loadCsv"; id: JobId; csvText: string; targetColumn: string; seed: number }
+  | { type: "preflight"; id: JobId }
+  | { type: "search"; id: JobId; models: ModelFamily[]; cvFolds: number; budgetSeconds: number }
+  | { type: "project"; id: JobId; method: "pca" | "umap"; dims: 3 }
+  | { type: "boundary"; id: JobId; modelId: string; gridSize: number }
+  | { type: "predictRow"; id: JobId; modelId: string; row: Record<string, unknown> }
+  | { type: "exportOnnx"; id: JobId; modelId: string };
+
+// Events (worker -> main)
+type Evt =
+  | { type: "ready"; pyodideVersion: string }
+  | { type: "progress"; id: JobId; stage: string; pct: number }
+  | { type: "result"; id: JobId; payload: unknown }
+  | { type: "error"; id: JobId; message: string };
+
+type ModelFamily =
+  | "logreg" | "tree" | "forest" | "gboost" | "knn" | "svm" | "mlp_tfjs";
+```
+
+### Suggested repo layout
+
+```
+fathom/
+  CLAUDE.md
+  SPEC.md
+  README.md
+  package.json
+  vite.config.ts
+  public/
+    manifest.webmanifest
+    samples/            # small sample CSVs with clear licenses
+  python/
+    fathom/
+      preprocess.py
+      preflight.py
+      search.py
+      project.py
+      boundary.py
+      export.py
+    tests/              # pytest, runnable on desktop Python
+  src/
+    worker/
+      pyodide.worker.ts
+      protocol.ts
+    data/
+      duckdb.ts
+      profile.ts
+    state/
+      store.ts
+    scenes/
+      DataCloud.tsx
+      Boundaries.tsx
+      Terrain.tsx
+      ErrorExplorer.tsx
+      PipelineFlow.tsx  # optional
+    ui/
+      Dropzone.tsx
+      TargetPicker.tsx
+      PreflightPanel.tsx
+      Leaderboard.tsx
+      ExportPanel.tsx
+      Tour.tsx
+    App.tsx
+  tests/                # vitest for TS logic
+```
+
+## 5. Milestones
+
+Each milestone ends with a working, demo-able state. Ask Claude for the prompt for one milestone at a time. Day mapping is a guide.
+
+### M0: Scaffold and spikes (Day 1, morning)
+- Vite + React + TypeScript app, deployed to Cloudflare Pages (empty shell is fine).
+- Pyodide loads in a Web Worker; `ready` event shows the version; scikit-learn imports.
+- **SPIKE A (ONNX):** test whether a scikit-learn model can be converted to ONNX inside Pyodide (for example with skl2onnx). Record the result. **Fallback:** export from the optional Modal path, or ship a downloadable standalone Python scorer instead of ONNX.
+- **SPIKE B (packages):** list which of scikit-learn, xgboost, lightgbm are available in the Pyodide version used. Use only what is confirmed.
+- **SPIKE C (perf):** measure cold-start time and memory on a 50k-row CSV on the builder's laptop.
+
+**Acceptance:** app deploys; worker reports ready; spike results written to `docs/spikes.md`.
+
+### M1: CSV ingest and profiling (Day 1)
+- Dropzone accepts CSV or ZIP (unzip in browser). Size guard with warning above about 100 MB or a few hundred thousand rows, and one-click subsample.
+- DuckDB-WASM profiles columns: type, missing %, unique count, min/max, sample values.
+- Target column picker with a sensible default guess and task-type detection (classification vs regression).
+
+**Acceptance:** dropping a Titanic-style CSV shows a column table in under about 2 seconds; subsampling works; target picker works.
+
+### M2: Preprocessing and pre-flight checks (Day 2)
+- `preprocess.py`: imputation, categorical encoding, date features; emits a per-column report of what was done.
+- `preflight.py`: target leakage (features with near-perfect association to the target), duplicate rows, ID-like columns, class imbalance, train/test overlap. Each finding has a severity, plain-language explanation, and a suggested fix.
+- Unit tests with planted problems (a leaky column, duplicated rows, an ID column).
+
+**Acceptance:** all planted problems are flagged; clean datasets produce no false alarms on 2 sample files; pytest passes on desktop Python.
+
+### M3: Model search and leaderboard (Day 2)
+- `search.py`: stratified cross-validation across selected families with a time budget, streaming `progress` events.
+- Leaderboard UI with per-model metrics (accuracy, F1, ROC-AUC where applicable), fit time, and an "overfit gap" warning (train vs CV score).
+- "Too good to be true" warning when scores are suspiciously high.
+- Seeded and deterministic.
+
+**Acceptance:** leaderboard fills in live; same CSV and seed give the same ranking twice; UI stays responsive during search.
+
+### M4: 3D data cloud (Day 3)
+- `project.py` for PCA; UMAP-js on the main thread (or its own worker) for display.
+- `DataCloud.tsx`: instanced points colored by class, orbit controls, hover/click shows the row, legend, toggle for PCA vs UMAP labeled clearly.
+- Cap at about 20k points (subsample beyond that, and say so).
+
+**Acceptance:** 10k–20k points render smoothly on Iris Xe; clicking a point shows its row; labels are correct.
+
+### M5: Decision boundaries (Day 4)
+- `boundary.py`: evaluate a chosen model on a 3D grid in PCA space, mapping grid points back to feature space with the inverse PCA transform. (Note: this is an approximation; show that in the UI.)
+- `Boundaries.tsx`: toggleable boundary volume or surface per model; misclassified points glow; switching models animates the change.
+
+**Acceptance:** switching between at least a tree and a logistic regression visibly changes the boundary; misclassified points are highlighted; approximation note is visible.
+
+### M6: Hyperparameter terrain and error explorer (Day 5)
+- `Terrain.tsx`: 3D surface of score over two hyperparameters for one model family; trials appear live as the search runs.
+- `ErrorExplorer.tsx`: click a wrong prediction to see its nearest neighbors and the top contributing features (use a simple, honest method such as permutation importance or per-feature contribution for linear models; label the method).
+
+**Acceptance:** trials appear on the terrain during search; clicking an error shows neighbors and an explanation with the method named.
+
+### M7: Export, test-a-row, PWA (Day 6)
+- `export.py`: ONNX export if SPIKE A passed, otherwise the fallback.
+- `ExportPanel.tsx`: download model; test-a-row form; run inference with onnxruntime-web and light up the new point in the cloud.
+- Service worker caches the app and the Pyodide runtime so it works offline after first load. Installable manifest.
+
+**Acceptance:** export, reload offline, predict a row successfully; install prompt works in Chrome or Edge.
+
+### M8: Polish and ship (Day 7)
+- Guided camera tour through the scenes, plain-language explainers for each scene, 2 sample datasets (clear licenses only), loading screen with progress for the Pyodide download, error states.
+- README with GIFs, architecture diagram, spike results, limitations, and Future work.
+- 60-second demo video. Final deploy and a fresh-browser test.
+
+**Acceptance:** a stranger can open the link and complete the flow without help; README is accurate and honest about limits.
+
+## 6. Cut list (drop in this order if behind)
+1. TF.js neural net (`mlp_tfjs`).
+2. Hyperparameter terrain.
+3. Extra model families beyond 3–4.
+4. Guided tour (keep short written explainers).
+5. ONNX test-a-row (keep plain model download).
+6. Offline caching (keep the deploy).
+
+**Never cut:** pre-flight checks, leaderboard, 3D data cloud, decision boundaries, error explorer, README.
+
+## 7. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Pyodide cold-start is slow or large | Loading screen, caching, measure in SPIKE C |
+| ONNX export fails in Pyodide | Fallback in SPIKE A |
+| GPU contention on integrated graphics | scikit-learn on CPU in the worker, small point counts, instancing |
+| Memory limits in the browser | Size guard, subsampling, clear messaging |
+| PCA boundary is only an approximation | Label it in the UI and README |
+| UMAP vs PCA confuses beginners | Label each view, explain the difference in a tooltip |
+| Scope creep | Follow the cut list; log new ideas in Future work |
+
+## 8. Definition of done
+- Deployed link works in a fresh Chrome or Edge profile.
+- Flow works end to end on both sample datasets and on one real Kaggle-style CSV the builder downloads.
+- All "Never cut" items present and verified.
+- Spike results documented.
+- README includes demo GIFs, limitations, and a short "what I learned" section.

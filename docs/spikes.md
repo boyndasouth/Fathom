@@ -1,0 +1,74 @@
+# M0 spike results
+
+How these were measured: the dev-only page `/spike.html` (source in `src/spikes/`), served by `npm run preview` and driven by **headless Chrome 158** with a fresh profile. For "cold", the HTTP cache was cleared first. "Warm" is a second run in the same browser session. To re-run: open `/spike.html` and follow the steps on the page.
+
+- **Date:** 2026-12-11
+- **Machine:** Intel Core i5-1155G7 (4 cores, 8 threads), Intel Iris Xe Graphics, 11.7 GB RAM, Windows 11
+- **Browser:** Chrome 158 (headless). _Builder: re-run once in a normal Edge or Chrome window and add the Task Manager memory figure below._
+- **Pyodide:** 314.0.8 (Python 3.14.2), from the jsDelivr CDN. Pinned in `src/worker/pyodideVersion.ts`.
+
+## Summary
+
+| Spike | Result | Decision |
+|---|---|---|
+| A: ONNX export in Pyodide | **PASS** (LogisticRegression only) | ONNX export may go ahead in M7, but M7 must re-test every model family it exports. Fallback stays the SPEC one: a downloadable standalone Python scorer. |
+| B: packages | **PASS** | All model families except `mlp_tfjs` can run in Pyodide. Use sklearn `HistGradientBoostingClassifier` for `gboost`. xgboost and lightgbm work, but they are optional extras. |
+| C: performance | **PARTIAL**: works, but slow | It takes about 18 s before Python is ready. Training a RandomForest on 50k rows takes 23–30 s. M3 needs a time budget and must train on a subsample. |
+
+## SPIKE A: ONNX export inside Pyodide: PASS (with caveats)
+
+- `onnx` and `skl2onnx` are **not** in Pyodide's own package list.
+- `micropip.install(["packaging", "skl2onnx"])` works. Installed versions: **onnx 1.23.2** (WebAssembly wheel from PyPI), **skl2onnx 1.21.0** (PyPI), protobuf 7.34.1 and packaging 26.1 (both from Pyodide). Install time is 1.3–2.6 s.
+- On the first attempt, without `packaging`, the conversion failed with a "please `micropip.install("packaging")`" error. `packaging` must be installed explicitly.
+- A seeded `LogisticRegression` trained on Iris converts with `skl2onnx.to_onnx`. The output is **670 bytes** and passes `onnx.checker.check_model`.
+
+**Caveats for M7:**
+1. Only LogisticRegression was tested. Trees, forests, HistGradientBoosting, kNN and SVM still need checking. xgboost and lightgbm would also need `onnxmltools` (not tested).
+2. The `.onnx` file has not been run with onnxruntime-web yet.
+3. The install fetches wheels from PyPI. No user data is sent, but it needs the network. Offline mode (M7) must cache these wheels, or bundle them if each file is under 25 MiB.
+4. Results depend on PyPI keeping a WebAssembly `onnx` wheel that matches this Pyodide version. Keep the Pyodide version pinned.
+
+## SPIKE B: packages: PASS
+
+| Package | In Pyodide list | Version | Import OK | Note |
+|---|---|---|---|---|
+| scikit-learn | yes | 1.8.0 | yes | |
+| xgboost | yes | 2.1.4 | yes | tiny seeded fit OK (2k rows) |
+| lightgbm | yes | 4.6.0 | yes | tiny seeded fit OK (2k rows) |
+| scipy | yes | 1.18.0 | yes | |
+| pandas | yes | 3.0.2 | yes | |
+| numpy | yes | 2.4.6 | yes | |
+
+**Allowed model families:**
+- `logreg`, `tree`, `forest`, `knn` and `svm` use scikit-learn.
+- `gboost` uses scikit-learn's `HistGradientBoostingClassifier`. It needs no extra download and keeps ONNX export to one converter.
+- `mlp_tfjs` is TF.js, not Pyodide, so it is unaffected. It is still first on the cut list.
+
+## SPIKE C: performance (50,000 rows × 14 columns, seed 42): PARTIAL
+
+| Step | Run 1 cold | Run 1 warm | Run 2 cold | Run 2 warm |
+|---|---|---|---|---|
+| `new Worker()` → Pyodide loaded | 3.78 s | 2.18 s | 3.22 s | 2.54 s |
+| loadPackage numpy, pandas, scikit-learn | 5.14 s | 3.35 s | 4.29 s | 4.31 s |
+| `import numpy, pandas, sklearn` | 8.64 s | 7.76 s | 9.56 s | 8.26 s |
+| Generate the CSV in JS | 0.19 s | 0.19 s | 0.18 s | 0.18 s |
+| `pd.read_csv` | 0.18 s | 0.17 s | 0.18 s | 0.17 s |
+| Fit LogisticRegression | 0.80 s | 0.83 s | 0.75 s | 0.70 s |
+| Fit RandomForest (100 trees, n_jobs=1) | 30.19 s | 24.64 s | 22.98 s | 22.53 s |
+
+Main app, fresh profile, until the "Python ready" line appears: **19.6 s** and **18.2 s** (two runs).
+
+**Memory:**
+- Pyodide WebAssembly heap after the RandomForest fit: **387 MiB**.
+- `performance.memory` is not available inside the worker, and in headless Chrome the main-thread value is meaningless.
+- Worker process memory from Edge/Chrome Task Manager (Shift+Esc): _builder to fill in_.
+
+**Checks:** the data has 50000 rows × 14 columns, which becomes 25 features after one-hot encoding. LogisticRegression training accuracy is 0.716. RandomForest training accuracy is 1.000; it memorizes the training data, as expected.
+
+**Findings:**
+1. Startup is mostly CPU time, not download time. Cold and warm runs differ by only about 1–2 s, and `import sklearn` alone takes about 8–9 s. Offline caching (M7) will not make startup much faster. **M8 must show a loading screen with stages**; the worker already sends `progress` events for this.
+2. Pandas and LogisticRegression are fast enough on 50k rows.
+3. A 100-tree RandomForest on 50k rows takes **23–30 s**, single-threaded. With 5-fold cross-validation across 4 model families, a full search would take minutes. For M3:
+   - run the search on a stratified subsample (for example 10k rows), then refit the winner;
+   - set a default `budgetSeconds`;
+   - use fewer trees during the search.

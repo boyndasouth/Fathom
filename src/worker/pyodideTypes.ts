@@ -1,0 +1,19 @@
+// Minimal hand-written types for the parts of Pyodide we use.
+// Pyodide is loaded from the CDN at runtime, so we do not install the npm package.
+
+export interface PyodideInterface {
+  version: string;
+  loadPackage(names: string | string[], options?: { messageCallback?: (msg: string) => void }): Promise<unknown>;
+  runPythonAsync(code: string, options?: { globals?: unknown }): Promise<unknown>;
+  runPython(code: string): unknown;
+  globals: { set(name: string, value: unknown): void; get(name: string): unknown };
+  FS: { writeFile(path: string, data: string | Uint8Array): void };
+}
+
+export interface PyodideModule {
+  loadPyodide(options: { indexURL: string }): Promise<PyodideInterface>;
+}
+
+export async function importPyodide(indexURL: string): Promise<PyodideModule> {
+  return (await import(/* @vite-ignore */ `${indexURL}pyodide.mjs`)) as PyodideModule;
+}

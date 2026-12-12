@@ -4,8 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
+    "runtime": "node scripts/fetch-pyodide.mjs && node scripts/copy-duckdb.mjs",
+    "dev": "npm run runtime && vite",
+    "build": "npm run runtime && tsc -b && vite build && node scripts/check-dist.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
     "fixtures": "node scripts/make-fixtures.ts"
@@ -31,6 +32,12 @@
     "oxlint": "^1.94.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
-    "vitest": "^5.1.2"
+    "vite-plugin-pwa": "2.0.0",
+    "vitest": "^5.1.2",
+    "workbox-core": "7.4.1",
+    "workbox-precaching": "7.4.1",
+    "workbox-routing": "7.4.1",
+    "workbox-strategies": "7.4.1",
+    "workbox-window": "7.4.1"
   }
 }

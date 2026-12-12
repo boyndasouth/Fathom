@@ -251,3 +251,61 @@ Tree models load across platforms. Nearest neighbours' KD-tree stores index arra
 | Random forest | 36 of 36 | 75.8 s / 79.0 s | 67.8 s | 0.689 | 0.697 |
 
 Per-fold preprocessing costs only three extra preprocessor fits per tune. The forest is slower because its final refit now grows 50 trees instead of 30. (M6b's times were Python's own `seconds`; these are wall times, so they include a little page overhead.) The settings count is read from the panel ("Tried 36 of 36 settings") on the second run; both runs found the same best settings. Tuned and default F1 are from the first run.
+
+## M7b: parity tie rule (M7a carry-over)
+
+**Rule.** Probabilities are still compared on every held-out row (largest difference ≤ 1e-4). For the class check, a row is skipped only when it is an **exact tie in Python**: its top two probabilities are equal to within 1e-9. Those rows are counted in `ExportPayload.onnx.tiedRowsSkipped`, in `metadata.json`, in the status line ("…; 1 tied row skipped in the label check") and in the model card. Same rule in `export.py` (`parity_result`, `tied_rows`) and `onnxFeeds.ts` (`compareParity`, `tiedRows`); tests on both sides.
+
+**Re-run of the cases that lost ONNX in M7a** (production build in headless Edge, onnxruntime-web 1.31.1, every model exported):
+
+| Data | Model | M7a | M7b |
+|---|---|---|---|
+| Titanic (180 rows) | Random forest (default) | no ONNX (1 tie) | **ONNX**, 1 tied row skipped |
+| Dated (200 rows) | Random forest (default) | no ONNX (1 tie) | **ONNX**, 1 tied row skipped |
+| Dated (200 rows) | Random forest (tuned) | no ONNX (2 ties) | **ONNX**, 2 tied rows skipped |
+| Titanic | Decision tree | ONNX | ONNX, 1 tied row skipped (the engines happened to agree in M7a) |
+| Dated | Decision tree | ONNX | ONNX, 3 tied rows skipped |
+| Dated | Gradient boosting | no ONNX (0.014) | no ONNX, plain reason (below) |
+
+Every other model on both datasets: ONNX, no ties.
+
+**Gradient boosting with dates** stays a no-ONNX case. The reason now reads: "The ONNX format rounds numbers to 32-bit before the trees, which changed this model's predictions by up to 0.014. The Python scorer is exact." (For models without trees it says "before the model".)
+
+**Known issue (not chased):** on exact-tie rows, the browser's onnxruntime-web sometimes picks the other class while desktop onnxruntime 1.32.0 agrees with scikit-learn. The likely cause is float32 summation order in the tree ensemble, but it hasn't been isolated. The tie rule makes it harmless: on those rows either class is a correct answer.
+
+## M7b: self-hosted runtime and offline use
+
+**Self-hosted files** (`npm run runtime`, before `vite build`):
+
+| Folder | Files | Size | Largest |
+|---|---|---|---|
+| `/pyodide/314.0.8/` | 22 (5 core files, 9 start-up wheels, 7 exporter wheels, `fathom-files.json`) | 46.1 MiB | scipy wheel, 13.4 MiB |
+| `/duckdb/1.33.1-dev57.0/` | 7 (eh and mvp workers, each `.wasm` in two parts of ≤ 20 MiB, `fathom-files.json`) | 75.2 MiB | `duckdb-eh.wasm.part0`, 20.0 MiB |
+| all of `dist/` | 53 | 137.3 MiB | 20.0 MiB (limit 25 MiB; file count limit 20,000) |
+
+- Every Pyodide wheel's SHA-256 matches `pyodide-lock.json`. The core files and the lock file are pinned in `scripts/runtime-files.mjs`; the npm package `pyodide@314.0.8` and jsDelivr give the same bytes. onnx 1.23.2 (`cp312-abi3-pyemscripten_2026_0_wasm32`) and skl2onnx 1.21.0 come from PyPI, pinned by SHA-256.
+- A browser downloads about 76 MB for offline use: the Python group (46.1 MiB minus the exporter's 8.2 MB) plus DuckDB's eh build only (34.3 MiB). The mvp build is never fetched on a current browser.
+- The ONNX exporter installs from our own site: onnx and skl2onnx by URL, one at a time; their dependencies come from the lock file, which points at our site too. PyPI is a fallback only. Checked offline: micropip installed both without any network.
+
+**Service worker** (vite-plugin-pwa 2.0.0, Workbox 7.4.1, `injectManifest`, `registerType: "prompt"`):
+- Precache: 19 entries, 16.0 MiB: the page, JS, CSS, icons, the manifest and the onnxruntime `.wasm` (14.2 MiB).
+- Runtime `CacheFirst` for `/pyodide/314.0.8/*` (cache `fathom-pyodide-314.0.8`) and `/duckdb/1.33.1-dev57.0/*` (`fathom-duckdb-1.33.1-dev57.0`). Only GETs to our own site with a 200 answer are cached. A CSV the user loads never goes through `fetch`.
+- After Python first loads, the page adds any missing runtime file to those caches itself. On the very first visit, the Python worker can start before the service worker controls the page. Those files are normally still in the HTTP cache, so this rarely downloads again.
+- Bug found and fixed: `vite preview` sends `Vary: Origin`. A module `import()` carries an `Origin` header and `cache.add()` doesn't, so offline the cached `pyodide.mjs` was missed. Both sides now match with `ignoreVary`. The live site sends no `Vary` on assets.
+
+**Offline runs** (production build with `vite preview`, headless Edge driven over the DevTools protocol; "offline" means the server process stopped):
+
+| Run | Result |
+|---|---|
+| First visit (fresh profile) | Python ready in 18.7–19.4 s (3 runs). Status "Ready to work offline (Python cached)" about 1 s later. Requests: 0 to jsDelivr, all to our site. Caches: Pyodide 15 entries, DuckDB 4, precache 19. |
+| Server stopped, Python cached only | Page loads from the service worker; Python ready in 14.8 s. Titanic flow: check, train 6 models, tune forest, test-a-row (Python), export ZIPs (Python scorer; no ONNX, plain reason), cloud + star, decision boundaries, error explorer (row 116 explained), fill from cloud row 741. |
+| "Prepare for offline", then server stopped | Status "Ready to work offline (Python cached, ONNX exporter too)". Same flow, and ONNX export passes parity (180 rows); test-a-row "Predicted by the exported ONNX file". 0 failed requests. |
+| Update | Profile with an older build's service worker; new build served. "Update ready – reload" banner after 2.9 s. After pressing it: the new worker controls the page, the banner is gone, the planted `fathom-pyodide-0.0.1` and `fathom-duckdb-0.0.0` caches are deleted (another site's cache is kept), and the precache holds only the new build's chunks. |
+
+**Not verified here:** the installed app (needs a person: headless Edge does not offer install), the "Install app" button appearing, DevTools' own Offline checkbox (the scripted runs stop the server instead, which is stricter), Lighthouse, and `navigator.storage.persist()` being granted (headless Edge says no; installed apps usually get it).
+
+**Cold loads of the live site** (fresh profile each time, HTTP cache disabled, headless Edge on this laptop's connection; time from navigation to "Python ready"):
+
+| Build | Pyodide from | Min | Median | Max | Runs |
+|---|---|---|---|---|---|
+| `dc8c0d6` (M7a) | jsDelivr | 17.7 s | 18.4 s | 19.6 s | 5 of 5 ready |

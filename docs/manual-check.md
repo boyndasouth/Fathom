@@ -2,7 +2,7 @@
 
 A short click-through for a person at the laptop, in a normal Edge or Chrome window. Automated runs
 can lose clicks when their window loses focus, so this pass is done by hand after each milestone.
-It takes about 10 minutes. Note anything that looks wrong, with the step number.
+It takes about 15 minutes. Note anything that looks wrong, with the step number.
 
 **Setup:** `npm run dev`, open the URL it prints (add `?fps=1` to see frames per second), and keep the
 window in front. Use `tests/fixtures/titanic-style.csv`.
@@ -19,11 +19,19 @@ window in front. Use `tests/fixtures/titanic-style.csv`.
 8. **Tune.** In **Tune a model**, keep **Decision tree**, press **Tune**. Spheres pop onto the terrain one by one, and the surface grows between finished corners only. Check the labels: "Height zoomed to … F1", the red/blue legend, and "N of 36 settings finished". Hover a sphere: settings, CV F1 ± std, train F1, time.
 9. **Add the tuned model.** Press **Add tuned model to leaderboard**. A "Decision tree (tuned)" row appears in the leaderboard, with the "Best of N settings…" note above the button. In the 3D view's Model menu, pick it: boundaries draw, and clicking a glowing point explains it.
 10. **Gradient boosting tune.** Pick **Gradient boosting** and tune again. Either all 36 settings finish or "N settings not tried (time budget)" shows.
-11. **Export (M7a).** In **Export and test a row**, keep the top-ranked model and press **Download model (.zip)**. The first time, "Preparing the exporter (first time only, needs internet)" shows for a few seconds, then a ZIP downloads. Under the button: either "Includes ONNX (checked against Python on 180 rows)." or "No ONNX for this model: … The Python scorer is included." Press **Show files**: `model.pkl`, `score.py`, `requirements.txt`, `metadata.json`, `README.md`, `fathom/…`, and `model.onnx` + `onnx_inputs.json` only when ONNX is included. Export two more models (one of them **Random forest**: it may say its class differed on a row "where two classes were exactly equally likely").
+11. **Export (M7a).** In **Export and test a row**, keep the top-ranked model and press **Download model (.zip)**. The first time, "Preparing the exporter (first time only)" shows for a few seconds, then a ZIP downloads. Under the button: either "Includes ONNX (checked against Python on 180 rows)." or "No ONNX for this model: … The Python scorer is included." Press **Show files**: `model.pkl`, `score.py`, `requirements.txt`, `metadata.json`, `README.md`, `fathom/…`, and `model.onnx` + `onnx_inputs.json` only when ONNX is included. Export two more models (one of them **Random forest**: it may say "…; 1 tied row skipped in the label check", meaning Python's top two classes were exactly equal on that row).
 12. **Score on your computer.** Unzip one ZIP, open a terminal in its folder, run `pip install -r requirements.txt` (or use a venv that has those versions), then `python score.py --check <path to tests/fixtures/titanic-style.csv>`. It prints "180 of 180 … OK: this folder works on this computer." Then `python score.py <same CSV> > predictions.csv` and open it: `predicted`, `proba_0`, `proba_1`.
 13. **Test a row.** Press **Fill with typical values**, then **Predict this row**. The result names the engine: "Predicted by the exported ONNX file (onnxruntime-web …)" for a model whose ZIP has ONNX, otherwise "Predicted in Python (no ONNX file)". Change a value (for example Sex) and predict again: the probabilities change.
 14. **Your row in 3D.** In **Explore your data**, a ★ star in the predicted class's colour shows, and the legend has "★ Your row · predicted …". Click a dot, press **Fill from the selected cloud row**, predict: the star jumps onto that dot.
 15. **Parity (dev only).** Open the page with `?parity=1`, export a model that includes ONNX, and predict a row: a green "Dev parity check: … Match." line shows.
 16. **Footer.** The page footer shows `Build <hash>`; on the live site (https://fathom.shiwin-dev.workers.dev/) it matches the latest commit on `main`.
+
+**Offline and install (M7b).** Use `npm run build && npm run preview` (the service worker is off in `npm run dev`), or the live site.
+
+17. **Offline status.** Load the page once with internet and wait for "Python ready". Under **Offline use**: "Ready to work offline (Python cached). ONNX export needs one online export first. The Python scorer works offline." and the storage used (about 90 MB). F12 → Network: Pyodide (`/pyodide/…`) and DuckDB (`/duckdb/…`) come from this site; nothing from `cdn.jsdelivr.net`.
+18. **Prepare for offline.** Press **Prepare for offline (includes the ONNX exporter)**: the status becomes "Ready to work offline (Python cached, ONNX exporter too)."
+19. **Offline.** F12 → Network → set **Offline**, then reload normally (F5, not Ctrl+Shift+R, which skips the service worker). Python reaches ready; repeat steps 1–5, 11 and 13 with the network off. Also close the tab and open the address again while offline.
+20. **Install.** With the network back on, press **Install app** (Edge/Chrome) and accept. The app opens in its own window; the button is gone and "Running as an installed app." shows. Set Windows offline (Airplane mode or unplug), open Fathom from the Start menu, and repeat steps 1, 4 and 13.
+21. **Update.** After a new deploy (or a new `npm run build && npm run preview`), reload once: "A new version of Fathom is ready. Update ready – reload" shows at the top. Press it: the page reloads, the banner is gone, and the footer shows the new hash.
 
 **Done when:** every step behaved as described, no step lost a click, and the browser console (F12) shows no red errors.

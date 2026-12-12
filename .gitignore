@@ -35,3 +35,7 @@ tests/fixtures/generated/
 
 # Scratch output from local browser checks (profiles, screenshots); delete after use
 .tmp/
+
+# Self-hosted runtime files (M7b): downloaded/copied by `npm run runtime` before dev and build
+public/pyodide/
+public/duckdb/

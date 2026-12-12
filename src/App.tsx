@@ -5,6 +5,7 @@ import ColumnTable from "./ui/ColumnTable";
 import Dropzone from "./ui/Dropzone";
 import ExplorePanel from "./ui/ExplorePanel";
 import ExportPanel from "./ui/ExportPanel";
+import OfflinePanel, { UpdateBanner } from "./ui/OfflinePanel";
 import Leaderboard from "./ui/Leaderboard";
 import TunePanel from "./ui/TunePanel";
 import PreflightPanel from "./ui/PreflightPanel";
@@ -46,6 +47,7 @@ export default function App() {
 
   return (
     <main>
+      <UpdateBanner />
       <h1>Fathom</h1>
       <p className="tagline">Don't just trust your model. Fathom it.</p>
       <p className={`status status-${status.kind}`} role="status" aria-live="polite">
@@ -97,6 +99,7 @@ export default function App() {
       <TunePanel />
       <ExportPanel />
       <ColumnTable />
+      <OfflinePanel />
       <footer className="build-stamp">Build {__BUILD_COMMIT__}</footer>
     </main>
   );

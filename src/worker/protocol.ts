@@ -532,7 +532,15 @@ export interface ExportFile {
 }
 
 export type ExportOnnx =
-  | { ok: true; sizeBytes: number; parityRows: number; maxProbaDiff: number; opset: number }
+  | {
+      ok: true;
+      sizeBytes: number;
+      parityRows: number;
+      maxProbaDiff: number;
+      /** Held-out rows left out of the class check because Python's top two classes were exactly tied. */
+      tiedRowsSkipped: number;
+      opset: number;
+    }
   | { ok: false; reason: string };
 
 export interface ExportPayload {
@@ -551,7 +559,8 @@ function isExportOnnx(x: unknown): x is ExportOnnx {
   if (!isRecord(x)) return false;
   if (x.ok === false) return isStr(x.reason) && x.reason.length > 0;
   return x.ok === true && isCount(x.sizeBytes) && x.sizeBytes > 0 && isCount(x.parityRows) && x.parityRows > 0 &&
-    isNum(x.maxProbaDiff) && x.maxProbaDiff >= 0 && isCount(x.opset);
+    isNum(x.maxProbaDiff) && x.maxProbaDiff >= 0 && isCount(x.tiedRowsSkipped) && x.tiedRowsSkipped <= x.parityRows &&
+    isCount(x.opset);
 }
 
 export function isExportPayload(x: unknown): x is ExportPayload {

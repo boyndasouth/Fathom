@@ -1,5 +1,5 @@
 // Minimal hand-written types for the parts of Pyodide we use.
-// Pyodide is loaded from the CDN at runtime, so we do not install the npm package.
+// Pyodide is loaded at runtime from our own site (/pyodide/<version>/), so we do not install the npm package.
 
 export interface PyodideInterface {
   version: string;

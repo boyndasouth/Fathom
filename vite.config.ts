@@ -1,8 +1,10 @@
 /// <reference types="vitest/config" />
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { VitePWA } from "vite-plugin-pwa";
 
 // Windows + Vitest: when the working directory has a lower-case drive letter ("c:\Users\...",
 // which is how some editors open a folder), Vitest starts its test workers from "c:\..." but
@@ -31,10 +33,38 @@ function buildCommit(): string {
   return /^[0-9a-f]{7,}$/.test(hash) ? hash : "dev";
 }
 
+/** The installed DuckDB-WASM version: names /duckdb/<version>/ (scripts/copy-duckdb.mjs). */
+function duckdbVersion(): string {
+  const pkg = resolve(import.meta.dirname, "node_modules/@duckdb/duckdb-wasm/package.json");
+  return (JSON.parse(readFileSync(pkg, "utf8")) as { version: string }).version;
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
-  define: { __BUILD_COMMIT__: JSON.stringify(buildCommit()) },
+  plugins: [
+    react(),
+    // M7b: installable app + offline use. The service worker is our own (src/sw.ts, "injectManifest");
+    // the web app manifest is a static file (public/manifest.webmanifest, linked from index.html), and
+    // the page registers the worker itself (src/offline/register.ts) so it can show the update banner.
+    VitePWA({
+      strategies: "injectManifest",
+      srcDir: "src",
+      filename: "sw.ts",
+      registerType: "prompt",
+      injectRegister: false,
+      manifest: false,
+      injectManifest: {
+        // The app shell. /pyodide/ and /duckdb/ are cached at runtime instead (their own caches, by
+        // version); the developer spike page and the hosting config are left out.
+        globPatterns: ["**/*.{html,js,css,wasm,svg,png,webmanifest}"],
+        globIgnores: ["pyodide/**", "duckdb/**", "spike.html", "assets/spike*", "_headers"],
+        // onnxruntime-web's .wasm (14.2 MiB) is part of the shell: test-a-row and the ONNX check need it.
+        maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
+      },
+      devOptions: { enabled: false },
+    }),
+  ],
+  define: { __BUILD_COMMIT__: JSON.stringify(buildCommit()), __DUCKDB_VERSION__: JSON.stringify(duckdbVersion()) },
   worker: { format: "es" },
   build: {
     rollupOptions: {

@@ -1,0 +1,17 @@
+{
+  "name": "Fathom",
+  "short_name": "Fathom",
+  "description": "Train and explain scikit-learn models on tabular data (CSV), entirely in your browser. Works offline after the first visit.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b2a3c",
+  "theme_color": "#0b2a3c",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/fathom.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

@@ -1,10 +1,12 @@
 // DuckDB-WASM in its own Web Worker, single-threaded, no cross-origin isolation needed.
 //
-// The .wasm files are 35-41 MB each, over Cloudflare Pages' 25 MiB per-file limit, so
-// they are NOT bundled into dist. The worker script and .wasm come from the jsDelivr
-// bundle for the exact installed package version (same approach M0 uses for Pyodide).
-// Only the engine code is downloaded; the user's CSV is handed to the worker in memory.
+// M7b: served from our own site, so the service worker can cache it for offline use. Its .wasm files
+// (36-41 MB) are over Cloudflare's 25 MiB per-file limit, so scripts/copy-duckdb.mjs copies them from
+// node_modules (the exact installed version) into public/duckdb/<version>/ as parts of at most 20 MiB;
+// here the parts are downloaded, joined in memory and handed to DuckDB as one blob: URL.
+// Only the engine is downloaded; the user's CSV is handed to the worker in memory.
 import * as duckdb from "@duckdb/duckdb-wasm";
+import type { DuckDbFiles } from "../offline/cacheNames";
 import { LIMITS } from "./limits";
 import {
   buildSamplesSql,
@@ -19,23 +21,52 @@ const FILE_NAME = "upload.csv";
 export const FULL_TABLE = "data";
 export const SAMPLE_TABLE = "sample";
 
+/** The installed @duckdb/duckdb-wasm version (Vite reads it from package.json at build time). */
+export const DUCKDB_VERSION = __DUCKDB_VERSION__;
+export const DUCKDB_BASE = `/duckdb/${DUCKDB_VERSION}/`;
+export const DUCKDB_FILES_JSON = `${DUCKDB_BASE}fathom-files.json`;
+
 let dbPromise: Promise<duckdb.AsyncDuckDB> | null = null;
 let connPromise: Promise<duckdb.AsyncDuckDBConnection> | null = null;
+let picked: "eh" | "mvp" | null = null;
+
+/** The DuckDB build this browser uses ("eh" on current browsers), once DuckDB has started. */
+export function pickedDuckDbBundle(): "eh" | "mvp" | null {
+  return picked;
+}
+
+async function fetchOk(url: string): Promise<Response> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Couldn't load ${url} (HTTP ${res.status}).`);
+  return res;
+}
+
+/** Download a bundle's parts and join them into one .wasm blob (checked against its recorded size). */
+async function joinedWasm(files: DuckDbFiles, which: "eh" | "mvp"): Promise<Blob> {
+  const b = files.bundles[which];
+  const parts = await Promise.all(b.parts.map(async (p) => (await fetchOk(`${DUCKDB_BASE}${p}`)).blob()));
+  const blob = new Blob(parts, { type: "application/wasm" });
+  if (blob.size !== b.bytes) throw new Error(`DuckDB's engine file is incomplete (${blob.size} of ${b.bytes} bytes).`);
+  return blob;
+}
 
 async function start(): Promise<duckdb.AsyncDuckDB> {
-  const bundle = await duckdb.selectBundle(duckdb.getJsDelivrBundles());
-  if (!bundle.mainWorker) throw new Error("No DuckDB worker found for this browser.");
-  // A cross-origin script cannot be a Worker directly; wrap it in a same-origin blob.
-  const workerUrl = URL.createObjectURL(
-    new Blob([`importScripts(${JSON.stringify(bundle.mainWorker)});`], { type: "text/javascript" }),
-  );
-  const worker = new Worker(workerUrl);
+  const files = (await (await fetchOk(DUCKDB_FILES_JSON)).json()) as DuckDbFiles;
+  // selectBundle only picks; the URLs are markers for which bundle it picked.
+  const choice = await duckdb.selectBundle({
+    eh: { mainModule: "eh", mainWorker: `${DUCKDB_BASE}${files.bundles.eh.worker}` },
+    mvp: { mainModule: "mvp", mainWorker: `${DUCKDB_BASE}${files.bundles.mvp.worker}` },
+  });
+  const which = choice.mainModule === "eh" ? "eh" : "mvp";
+  const wasmUrl = URL.createObjectURL(await joinedWasm(files, which));
+  const worker = new Worker(choice.mainWorker!);
   const db = new duckdb.AsyncDuckDB(new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING), worker);
   try {
-    await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
+    await db.instantiate(wasmUrl, null);
   } finally {
-    URL.revokeObjectURL(workerUrl);
+    URL.revokeObjectURL(wasmUrl);
   }
+  picked = which;
   return db;
 }
 

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Fathom: a sounding line dropping through water to its weight. -->
+  <rect width="512" height="512" rx="104" fill="#0b2a3c"/>
+  <g fill="none" stroke-linecap="round" stroke-width="22">
+    <path d="M112 196c24-18 48-18 72 0s48 18 72 0 48-18 72 0 48 18 72 0" stroke="#5ec8e5"/>
+    <path d="M112 262c24-18 48-18 72 0s48 18 72 0 48-18 72 0 48 18 72 0" stroke="#3a9bbb" opacity=".8"/>
+    <path d="M112 328c24-18 48-18 72 0s48 18 72 0 48-18 72 0 48 18 72 0" stroke="#2a7593" opacity=".6"/>
+  </g>
+  <path d="M256 96v262" stroke="#f4f1e8" stroke-width="12" stroke-linecap="round"/>
+  <path d="M256 352l-34 30 34 44 34-44z" fill="#f2b544"/>
+</svg>

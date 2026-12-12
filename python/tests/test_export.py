@@ -233,14 +233,20 @@ def test_onnx_parity_for_every_family_that_converts(data, model_id, request):
         # Only gradient boosting may miss: a value exactly on one of its split points can round the
         # other way in 32 bits (the SPIKE A re-test table in docs/spikes.md).
         assert model_id == "gboost", onnx["reason"]
-        assert "model.onnx" not in files and "differed" in onnx["reason"]
+        assert "model.onnx" not in files
+        assert onnx["reason"].startswith("The ONNX format rounds numbers to 32-bit before the trees, which changed "
+                                         "this model's predictions by up to ")
+        assert onnx["reason"].endswith(". The Python scorer is exact.")
         return
     assert onnx["parityRows"] == min(export.PARITY_ROWS, len(state["split"][1])) and onnx["maxProbaDiff"] <= export.PARITY_PROBA_TOL
     assert onnx["sizeBytes"] == len(files["model.onnx"]) and onnx["opset"] == export.ONNX_OPSET
     pos, X = export.parity_rows(state)
     labels, proba, doc = run_shipped(files, export.records_of(X))
     pipe = state["models"][model_id]
-    assert [str(x) for x in labels.ravel()] == [str(p) for p in pipe.predict(X)]
+    ties = set(export.tied_rows(pipe.predict_proba(X)))
+    assert onnx["tiedRowsSkipped"] == len(ties)
+    got, want = [str(x) for x in labels.ravel()], [str(p) for p in pipe.predict(X)]
+    assert [g for i, g in enumerate(got) if i not in ties] == [w for i, w in enumerate(want) if i not in ties]
     assert np.max(np.abs(proba - pipe.predict_proba(X))) <= export.PARITY_PROBA_TOL
     assert doc["outputs"]["classes"] == [str(c) for c in pipe.classes_]
     kinds = {i["kind"] for i in doc["inputs"]}
@@ -295,10 +301,38 @@ def test_parity_result_rules():
     assert export.parity_result(exp, ["a", "b"], [[0.9, 0.1], [0.2, 0.8]])["ok"]
     assert not export.parity_result(exp, ["a", "a"], [[0.9, 0.1], [0.2, 0.8]])["ok"]
     r = export.parity_result(exp, ["a", "b"], [[0.9, 0.1], [0.2003, 0.7997]])
-    assert not r["ok"] and "0.0003" in r["reason"]
+    assert not r["ok"] and r["reason"] == ("The ONNX format rounds numbers to 32-bit before the model, which changed "
+                                           "this model's predictions by up to 0.0003. The Python scorer is exact.")
+    gb = export.parity_result({**exp, "roundsBefore": "the trees"}, ["a", "b"], [[0.9, 0.1], [0.214, 0.786]])
+    assert gb["reason"] == ("The ONNX format rounds numbers to 32-bit before the trees, which changed this model's "
+                            "predictions by up to 0.014. The Python scorer is exact.")
     assert not export.parity_result(exp, ["a"], [[0.9, 0.1]])["ok"]
-    tie = export.parity_result({"labels": ["a", "a"], "proba": [[0.5, 0.5], [0.9, 0.1]]}, ["b", "a"], [[0.5, 0.5], [0.9, 0.1]])
-    assert not tie["ok"] and "1 of 2" in tie["reason"] and "exactly equally likely" in tie["reason"]
+
+
+def test_parity_skips_exact_ties_in_the_class_check_and_counts_them():
+    exp = {"labels": ["a", "a", "a"], "proba": [[0.5, 0.5], [0.9, 0.1], [0.5, 0.5]]}
+    tie = export.parity_result(exp, ["b", "a", "a"], [[0.5, 0.5], [0.9, 0.1], [0.5, 0.5]])
+    assert tie == {"ok": True, "parityRows": 3, "maxProbaDiff": 0.0, "tiedRowsSkipped": 2}
+    # Not an exact tie: a different class still fails.
+    near = export.parity_result({"labels": ["a"], "proba": [[0.50001, 0.49999]]}, ["b"], [[0.50001, 0.49999]])
+    assert not near["ok"] and near["tiedRowsSkipped"] == 0 and near["reason"] == (
+        "Its predicted class differed from Python's on 1 of 1 held-out rows.")
+    # Probabilities on tied rows are still compared.
+    assert not export.parity_result(exp, ["a", "a", "a"], [[0.5, 0.5], [0.9, 0.1], [0.6, 0.4]])["ok"]
+    assert export.tied_rows([[0.5, 0.5, 0.0], [1 / 3, 1 / 3, 1 / 3], [0.7, 0.2, 0.1], [0.4, 0.4 + 1e-12, 0.2]]) == [0, 1, 3]
+    assert export.tied_rows([[1.0]]) == [] and export.ties_note(1) == "1 tied row skipped in the label check"
+    assert export.ties_note(3) == "3 tied rows skipped in the label check" and export.ties_note(0) == ""
+
+
+def test_model_card_counts_skipped_ties(titanic):
+    files, onnx = export.export_bundle(titanic, "logreg", check=lambda c: {
+        "ok": True, "parityRows": 180, "maxProbaDiff": 1e-8, "tiedRowsSkipped": 3})
+    if not onnx["ok"]:
+        pytest.skip("needs skl2onnx to make an ONNX file")
+    card = dict(files)["README.md"].decode()
+    assert onnx["tiedRowsSkipped"] == 3
+    assert "same class on every row except exact ties (3 tied rows skipped in the label check;" in card
+    assert json.loads(dict(files)["metadata.json"])["onnx"]["tiedRowsSkipped"] == 3
 
 
 # ---------------------------------------------------------------- worker API (the browser's two steps)

@@ -35,8 +35,14 @@ export function zipBundle(files: readonly ExportFile[], folder: string): Uint8Ar
 
 /** The status line under the download button, in plain words. */
 export function onnxStatusLine(onnx: ExportOnnx): string {
-  if (onnx.ok) return `Includes ONNX (checked against Python on ${onnx.parityRows} rows).`;
+  if (onnx.ok) {
+    const ties = onnx.tiedRowsSkipped;
+    const note = ties ? `; ${ties} tied ${ties === 1 ? "row" : "rows"} skipped in the label check` : "";
+    return `Includes ONNX (checked against Python on ${onnx.parityRows} rows${note}).`;
+  }
   const reason = onnx.reason.trim().replace(/([^.!?])$/, "$1.");
+  // The 32-bit reason already speaks of the Python scorer: finish that sentence instead of repeating it.
+  if (reason.endsWith("The Python scorer is exact.")) return `No ONNX for this model: ${reason.slice(0, -1)} and is included.`;
   return `No ONNX for this model: ${reason} The Python scorer is included.`;
 }
 

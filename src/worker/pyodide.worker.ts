@@ -5,7 +5,7 @@
 import { compareParity, type OnnxInput, type OnnxOutputs, type ParityResult } from "../data/onnxFeeds";
 import { loadOnnx } from "../data/onnxRun";
 import { shortPythonError, type CellValue, type Evt, type ExportFile, type ExportOnnx, type ExportPayload, type JobId, type Req } from "./protocol";
-import { PYODIDE_INDEX_URL } from "./pyodideVersion";
+import { EXPORTER_PYPI_FALLBACK, PYODIDE_BASE, PYODIDE_FILES_JSON } from "./pyodideVersion";
 import { importPyodide, type PyModule, type PyodideInterface } from "./pyodideTypes";
 
 // python/fathom/*.py, bundled as text. They stay plain .py files so desktop pytest can import them.
@@ -25,9 +25,8 @@ let api: PyModule | null = null;
 let initPromise: Promise<void> | null = null;
 let exporterPromise: Promise<void> | null = null;
 
-// The ONNX exporter (not in Pyodide's own package list): installed with micropip from PyPI on the first
-// export. Pinned to the versions SPIKE A tested; python/fathom/export.py lists the same.
-const EXPORTER_PACKAGES = ["packaging", "onnx==1.23.2", "skl2onnx==1.21.0"] as const;
+// Our own site, as an absolute URL (Pyodide and micropip need one).
+const PYODIDE_INDEX_URL = new URL(PYODIDE_BASE, self.location.origin).href;
 
 function post(evt: Evt): void {
   self.postMessage(evt);
@@ -127,11 +126,27 @@ async function runArrayJob(
   }
 }
 
-/** Install the exporter once per worker. A failed install can be retried by the next export. */
+/**
+ * Install the ONNX exporter once per worker. A failed install can be retried by the next export.
+ *
+ * M7b: the wheels come from our own site (fetched at build time, so the service worker can cache them):
+ * onnx and skl2onnx by URL, their dependencies (packaging, protobuf, ml-dtypes, typing-extensions) from
+ * Pyodide's lock file, which points at our site too. If that fails (an old deploy without the files),
+ * fall back to PyPI with the same pins as before.
+ */
 function ensureExporter(py: PyodideInterface): Promise<void> {
   exporterPromise ??= (async () => {
-    await py.loadPackage("micropip");
-    await py.runPythonAsync(`import micropip\nawait micropip.install(${JSON.stringify(EXPORTER_PACKAGES)})`);
+    await py.loadPackage(["micropip", "packaging"]);
+    try {
+      const res = await fetch(new URL(PYODIDE_FILES_JSON, self.location.origin));
+      if (!res.ok) throw new Error(`HTTP ${res.status} for ${PYODIDE_FILES_JSON}`);
+      const wheels = ((await res.json()) as { exporterWheels: string[] }).exporterWheels.map((w) => `${PYODIDE_INDEX_URL}${w}`);
+      // One at a time, in order (onnx before skl2onnx, which needs it), so nothing is looked up on PyPI.
+      for (const url of wheels) await py.runPythonAsync(`import micropip\nawait micropip.install(${JSON.stringify(url)})`);
+    } catch (err) {
+      console.warn("[fathom worker] exporter from our own site failed; trying PyPI", err);
+      await py.runPythonAsync(`import micropip\nawait micropip.install(${JSON.stringify(EXPORTER_PYPI_FALLBACK)})`);
+    }
   })().catch((err: unknown) => {
     exporterPromise = null;
     throw err;
@@ -144,7 +159,7 @@ interface ExportCandidate {
   reason?: string;
   inputs?: OnnxInput[];
   outputs?: OnnxOutputs;
-  parity?: { rows: Record<string, CellValue>[]; labels: string[]; proba: number[][] };
+  parity?: { rows: Record<string, CellValue>[]; labels: string[]; proba: number[][]; roundsBefore?: string };
 }
 
 /**
@@ -160,14 +175,19 @@ async function exportJob(id: JobId, modelId: string): Promise<void> {
     const py = pyodide;
     const a = api;
     let status: ParityResult | { ok: false; reason: string };
-    progress(id, "Preparing the exporter (first time only, needs internet)", 5);
+    progress(id, "Preparing the exporter (first time only)", 5);
     let installed = true;
     try {
       await ensureExporter(py);
     } catch (err) {
       installed = false;
-      const msg = shortPythonError(err instanceof Error ? err.message : String(err), 160);
-      status = { ok: false, reason: `The ONNX exporter couldn't be downloaded (the first export needs internet): ${msg}` };
+      console.warn("[fathom worker] the ONNX exporter couldn't be installed", err);
+      status = {
+        ok: false,
+        reason:
+          "The ONNX exporter isn't on this device yet and couldn't be downloaded. It downloads once (about 8 MB), so the " +
+          "first ONNX export needs internet; \"Prepare for offline\" under Offline use fetches it ahead of time.",
+      };
     }
     if (installed) {
       progress(id, "Converting the model to ONNX", 30);

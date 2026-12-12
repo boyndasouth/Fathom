@@ -12,7 +12,7 @@ The boundaries are an approximation. Fathom squeezes your columns down to three 
 
 ```sh
 npm install
-npm run dev          # http://localhost:5173/  (developer spike page: /spike.html)
+npm run dev          # http://localhost:5173/  (developer spike page: /spike.html); fetches the runtime first
 npx vitest run       # TypeScript unit tests
 npm run fixtures     # regenerate seeded test files (tests/fixtures; large ones go to tests/fixtures/generated)
 npm run build && npm run preview   # production build on http://localhost:4173/
@@ -20,15 +20,23 @@ npm run build && npm run preview   # production build on http://localhost:4173/
 
 Python tests (desktop Python, optional): `python -m pytest python/tests`.
 
-Pyodide (about 20 MB with packages) and DuckDB-WASM (its `.wasm` files are 35–41 MB, too big for Cloudflare Pages' 25 MiB file limit) are downloaded from the jsDelivr CDN on first load. Nothing you load into Fathom is uploaded: your CSV is read in the browser and handed to DuckDB in memory.
+**The Python runtime and table engine are served from this site** (M7b). `npm run dev` and `npm run build` first run `npm run runtime`:
 
-## Deploy (Cloudflare Pages, free plan)
+- `scripts/fetch-pyodide.mjs` downloads the pinned Pyodide (version in `src/worker/pyodideVersion.ts`) and every wheel Fathom needs (numpy, pandas, scipy, scikit-learn, and the ONNX exporter's: micropip, packaging, protobuf, ml-dtypes, typing-extensions from Pyodide; onnx and skl2onnx from PyPI), checks each file's SHA-256, and writes them to `public/pyodide/<version>/` (22 files, about 46 MB). It needs internet the first time; later runs reuse the files.
+- `scripts/copy-duckdb.mjs` copies DuckDB-WASM from `node_modules` into `public/duckdb/<version>/`. Its `.wasm` files (36–41 MB) are over the 25 MiB per-file hosting limit, so they are stored as parts of at most 20 MiB and joined in the browser.
+
+Both folders are git-ignored. `scripts/check-dist.mjs` fails the build if any file in `dist/` is over 25 MiB or there are more than 16,000 files (80% of the 20,000 limit).
+
+**Offline:** after one visit with internet, a service worker (`src/sw.ts`) keeps the app and the runtime on the device, so Fathom loads and trains without a connection. ONNX export needs its exporter cached too: one online export, or **Prepare for offline** under **Offline use**. Nothing you load into Fathom is uploaded or cached: your CSV is read in the browser and handed to DuckDB in memory.
+
+## Deploy (Cloudflare Workers static assets, free plan)
 
 **Live site:** https://fathom.shiwin-dev.workers.dev/ (check that its footer hash matches the latest commit on `main`).
 
-Connect the GitHub repository in Cloudflare Pages and use these settings:
+The repository is connected to Cloudflare Workers Builds, with these settings:
 
-- **Build command:** `npm run build`
+- **Build command:** `npm run build` (needs outbound HTTPS during the build: it downloads Pyodide from jsDelivr and two wheels from PyPI)
 - **Output directory:** `dist`
 - The Node version comes from `.nvmrc`.
+- `public/_headers` (copied to `dist/`) sets `Cache-Control: no-cache` on the page, `sw.js` and the manifest, and a year's `immutable` caching on `/assets/`, `/pyodide/` and `/duckdb/`.
 - The page footer shows the short commit hash of the build (from `WORKERS_CI_COMMIT_SHA` or `CF_PAGES_COMMIT_SHA` on Cloudflare, otherwise `git`), so you can check that the live site matches `main`.

@@ -115,17 +115,38 @@ export function buildFeeds(inputs: readonly OnnxInput[], rows: readonly Record<s
 }
 
 export const PARITY_PROBA_TOL = 1e-4;
+/** A row is an exact tie when Python's top two probabilities are equal to within this (export.py TIE_TOL). */
+export const TIE_TOL = 1e-9;
 
 export interface ParityResult {
   ok: boolean;
   parityRows: number;
   maxProbaDiff: number | null;
+  /** Rows left out of the class check because Python's top two classes were exactly tied. */
+  tiedRowsSkipped?: number;
   reason?: string;
 }
 
-/** Same rules as export.py `parity_result`: the same class on every row, probabilities within 1e-4. */
+/** Indices of rows whose top two probabilities are equal (within TIE_TOL): a coin toss either engine may call. */
+export function tiedRows(proba: readonly (readonly number[])[]): number[] {
+  return proba.flatMap((row, i) => {
+    if (row.length < 2) return [];
+    const p = [...row].sort((a, b) => b - a);
+    return p[0] - p[1] <= TIE_TOL ? [i] : [];
+  });
+}
+
+/** Same words as export.py `rounding_reason`. */
+export function roundingReason(diff: number, before: string): string {
+  return `The ONNX format rounds numbers to 32-bit before ${before}, which changed this model's predictions by up to ${diff.toPrecision(2)}. The Python scorer is exact.`;
+}
+
+/**
+ * Same rules as export.py `parity_result`: probabilities within 1e-4 on every row, and the same class on
+ * every row except exact ties in Python (skipped and counted).
+ */
 export function compareParity(
-  expected: { labels: readonly string[]; proba: readonly (readonly number[])[] },
+  expected: { labels: readonly string[]; proba: readonly (readonly number[])[]; roundsBefore?: string },
   labels: readonly string[],
   proba: ArrayLike<number>,
 ): ParityResult {
@@ -136,29 +157,15 @@ export function compareParity(
   }
   let diff = 0;
   for (let i = 0; i < n; i++) for (let j = 0; j < k; j++) diff = Math.max(diff, Math.abs(proba[i * k + j] - expected.proba[i][j]));
-  if (!Number.isFinite(diff)) diff = Infinity;
-  const wrongRows = labels.flatMap((l, i) => (l !== expected.labels[i] ? [i] : []));
-  if (wrongRows.length > 0) {
-    // A row whose top two classes are equally likely (within the limit) is a tie either engine may break.
-    const ties = wrongRows.filter((i) => {
-      const p = [...expected.proba[i]].sort((a, b) => b - a);
-      return p.length >= 2 && p[0] - p[1] <= PARITY_PROBA_TOL;
-    }).length;
-    let reason = `Its predicted class differed from Python's on ${wrongRows.length} of ${n} held-out rows`;
-    if (ties > 0) {
-      reason += ` (${wrongRows.length === 1 ? "on that row" : `on ${ties} of them`} two classes were exactly equally likely, so the two engines broke the tie differently)`;
-    }
-    return { ok: false, parityRows: n, maxProbaDiff: diff, reason: `${reason}.` };
-  }
+  if (Number.isNaN(diff)) diff = Infinity;
+  const ties = new Set(tiedRows(expected.proba));
+  const base = { parityRows: n, maxProbaDiff: diff, tiedRowsSkipped: ties.size };
   if (!(diff <= PARITY_PROBA_TOL)) {
-    return {
-      ok: false,
-      parityRows: n,
-      maxProbaDiff: diff,
-      reason:
-        `Its probabilities differed from Python's by up to ${diff.toPrecision(2)} on ${n} held-out rows (the limit is ${PARITY_PROBA_TOL}). ` +
-        "This happens when a value sits exactly on a split point and 32-bit rounding sends it the other way.",
-    };
+    return { ...base, ok: false, reason: roundingReason(diff, expected.roundsBefore ?? "the model") };
   }
-  return { ok: true, parityRows: n, maxProbaDiff: diff };
+  const wrongRows = labels.filter((l, i) => l !== expected.labels[i] && !ties.has(i)).length;
+  if (wrongRows > 0) {
+    return { ...base, ok: false, reason: `Its predicted class differed from Python's on ${wrongRows} of ${n} held-out rows.` };
+  }
+  return { ...base, ok: true };
 }

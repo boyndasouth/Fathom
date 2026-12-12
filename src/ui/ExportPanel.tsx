@@ -2,6 +2,7 @@
 // it passes the parity check), and predict a hand-entered row, labelled with the engine that made the
 // prediction. The row also appears as a star in the 3D cloud.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { afterExport } from "../offline/offline";
 import { query, FULL_TABLE, SAMPLE_TABLE } from "../data/duckdb";
 import { devParity } from "../data/devFlags";
 import { bundleFolder, formatBytes, onnxFromBundle, onnxStatusLine, zipBundle, zipManifest } from "../data/exportBundle";
@@ -308,6 +309,8 @@ function Exporter({ models }: { models: ModelResult[] }) {
         b = payload;
         if (!alive.current) return;
         setBundles((prev) => ({ ...prev, [payload.modelId]: { payload, made: model } }));
+        // The exporter's wheels were just downloaded: keep them for exporting offline later.
+        void afterExport();
         setJob({ kind: "idle" });
       } catch (err) {
         if (alive.current) setJob({ kind: "error", message: err instanceof Error ? err.message : String(err) });

@@ -1,6 +1,8 @@
 // DEV-ONLY spike worker for M0. It uses its own private messages and is not part
 // of the production protocol in src/worker/protocol.ts.
-import { PYODIDE_INDEX_URL } from "../worker/pyodideVersion";
+import { PYODIDE_BASE } from "../worker/pyodideVersion";
+
+const PYODIDE_INDEX_URL = new URL(PYODIDE_BASE, self.location.origin).href;
 import { importPyodide, type PyodideInterface } from "../worker/pyodideTypes";
 import { makeSyntheticCsv } from "./syntheticCsv";
 

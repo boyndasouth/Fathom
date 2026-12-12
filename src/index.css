@@ -199,3 +199,11 @@ table.confusion caption { caption-side: top; text-align: left; padding-bottom: 4
 .proba-bar { display: inline-block; height: 0.7em; background: rgba(59, 130, 246, 0.6); border-radius: 2px; vertical-align: middle; }
 .cloud-legend .legend-star { display: flex; align-items: center; gap: 6px; padding: 2px 4px; }
 .cloud-legend .star-swatch { font-size: 1.1rem; line-height: 1; text-shadow: 0 0 2px #fff; }
+
+/* M7b: offline use, install, update banner */
+.update-banner { position: sticky; top: 0; z-index: 10; margin: 0 0 12px; padding: 8px 14px; border-radius: 8px; background: rgba(60, 140, 220, 0.2); }
+.update-banner button { margin-left: 8px; font-weight: 600; }
+.offline-panel { margin: 24px 0; }
+.offline-status { padding: 8px 12px; border-radius: 8px; background: rgba(127, 127, 127, 0.12); }
+.offline-python_cached, .offline-fully_cached { background: rgba(40, 160, 90, 0.15); }
+.offline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }

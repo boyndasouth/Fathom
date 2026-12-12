@@ -3,7 +3,7 @@
 import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { bundleFolder, onnxFromBundle, onnxStatusLine, zipBundle, zipManifest } from "../src/data/exportBundle";
-import { buildFeeds, compareParity, datePart, isOnnxInputsDoc, numberOf, parseDate, toIsoDate, type OnnxInputsDoc } from "../src/data/onnxFeeds";
+import { buildFeeds, compareParity, tiedRows, datePart, isOnnxInputsDoc, numberOf, parseDate, toIsoDate, type OnnxInputsDoc } from "../src/data/onnxFeeds";
 import type { DatasetProfile } from "../src/data/profile";
 import {
   applyStats,
@@ -173,13 +173,30 @@ describe("ONNX feeds from onnx_inputs.json", () => {
     expect(compareParity(exp, ["a", "a"], [0.9, 0.1, 0.2, 0.8]).ok).toBe(false);
     const off = compareParity(exp, ["a", "b"], [0.9, 0.1, 0.2003, 0.7997]);
     expect(off.ok).toBe(false);
-    expect(off.reason).toContain("0.00030");
+    expect(off.reason).toBe(
+      "The ONNX format rounds numbers to 32-bit before the model, which changed this model's predictions by up to 0.00030. The Python scorer is exact.",
+    );
     expect(compareParity(exp, ["a"], [0.9, 0.1]).ok).toBe(false);
     expect(compareParity(exp, ["a", "b"], [0.9, 0.1, NaN, 0.8]).ok).toBe(false);
-    const tie = compareParity({ labels: ["a", "a"], proba: [[0.5, 0.5], [0.9, 0.1]] }, ["b", "a"], [0.5, 0.5, 0.9, 0.1]);
-    expect(tie.ok).toBe(false);
-    expect(tie.reason).toBe(
-      "Its predicted class differed from Python's on 1 of 2 held-out rows (on that row two classes were exactly equally likely, so the two engines broke the tie differently).",
+  });
+
+  it("skips exact ties in the class check, counts them, and still checks their probabilities", () => {
+    const exp = { labels: ["a", "a", "a"], proba: [[0.5, 0.5], [0.9, 0.1], [0.5, 0.5]] };
+    // Python said "a" on the tied rows; the ONNX file said "b" on one. That's allowed.
+    const tie = compareParity(exp, ["b", "a", "a"], [0.5, 0.5, 0.9, 0.1, 0.5, 0.5]);
+    expect(tie).toEqual({ ok: true, parityRows: 3, maxProbaDiff: 0, tiedRowsSkipped: 2 });
+    // A near tie (0.5 vs 0.49999) is not exact: a different class there still fails.
+    const near = compareParity({ labels: ["a"], proba: [[0.50001, 0.49999]] }, ["b"], [0.50001, 0.49999]);
+    expect(near).toMatchObject({ ok: false, tiedRowsSkipped: 0, reason: "Its predicted class differed from Python's on 1 of 1 held-out rows." });
+    // Probabilities on a tied row still count.
+    expect(compareParity(exp, ["a", "a", "a"], [0.5, 0.5, 0.9, 0.1, 0.6, 0.4]).ok).toBe(false);
+    expect(tiedRows([[0.5, 0.5], [1 / 3, 1 / 3, 1 / 3], [0.7, 0.2, 0.1], [0.4, 0.4 + 1e-12, 0.2], [1]])).toEqual([0, 1, 3]);
+  });
+
+  it("gives the plain 32-bit reason for tree models", () => {
+    const exp = { labels: ["a"], proba: [[0.6, 0.4]], roundsBefore: "the trees" };
+    expect(compareParity(exp, ["a"], [0.614, 0.386]).reason).toBe(
+      "The ONNX format rounds numbers to 32-bit before the trees, which changed this model's predictions by up to 0.014. The Python scorer is exact.",
     );
   });
 });
@@ -195,7 +212,7 @@ const WITH_ONNX: ExportFile[] = [...BASE, { name: "model.onnx", bytes: ONNX_BYTE
 const okPayload = (): ExportPayload => ({
   modelId: "forest_tuned",
   files: WITH_ONNX,
-  onnx: { ok: true, sizeBytes: ONNX_BYTES.byteLength, parityRows: 200, maxProbaDiff: 1.8e-7, opset: 17 },
+  onnx: { ok: true, sizeBytes: ONNX_BYTES.byteLength, parityRows: 200, maxProbaDiff: 1.8e-7, tiedRowsSkipped: 0, opset: 17 },
   ms: 1234,
 });
 
@@ -219,8 +236,19 @@ describe("the ZIP", () => {
 
   it("status line says exactly what is inside", () => {
     expect(onnxStatusLine(okPayload().onnx)).toBe("Includes ONNX (checked against Python on 200 rows).");
+    expect(onnxStatusLine({ ...okPayload().onnx, tiedRowsSkipped: 3 } as ExportPayload["onnx"])).toBe(
+      "Includes ONNX (checked against Python on 200 rows; 3 tied rows skipped in the label check).",
+    );
     expect(onnxStatusLine({ ok: false, reason: "Its predicted class differed from Python's on 2 of 200 held-out rows" })).toBe(
       "No ONNX for this model: Its predicted class differed from Python's on 2 of 200 held-out rows. The Python scorer is included.",
+    );
+    expect(
+      onnxStatusLine({
+        ok: false,
+        reason: "The ONNX format rounds numbers to 32-bit before the trees, which changed this model's predictions by up to 0.014. The Python scorer is exact.",
+      }),
+    ).toBe(
+      "No ONNX for this model: The ONNX format rounds numbers to 32-bit before the trees, which changed this model's predictions by up to 0.014. The Python scorer is exact and is included.",
     );
   });
 
@@ -253,6 +281,8 @@ describe("isExportPayload", () => {
     expect(isExportPayload({ ...p(), files: WITH_ONNX.map((f) => ({ name: f.name, bytes: Array.from(f.bytes) })) })).toBe(false);
     expect(isExportPayload({ ...p(), ms: -1 })).toBe(false);
     expect(isExportPayload({ ...p(), onnx: { ...p().onnx, maxProbaDiff: NaN } })).toBe(false);
+    expect(isExportPayload({ ...p(), onnx: { ...p().onnx, tiedRowsSkipped: undefined } })).toBe(false);
+    expect(isExportPayload({ ...p(), onnx: { ...p().onnx, tiedRowsSkipped: 201 } })).toBe(false);
     expect(isExportPayload(null)).toBe(false);
   });
 });

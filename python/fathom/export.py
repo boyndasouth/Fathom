@@ -53,6 +53,10 @@ from .project import ProjectError, _json_value
 
 PARITY_ROWS = 200
 PARITY_PROBA_TOL = 1e-4
+# A row is a tie when Python's top two probabilities are equal to within this. Its class is a coin toss
+# either engine may call differently, so the class check skips it (and counts it); probabilities are
+# still compared on every row.
+TIE_TOL = 1e-9
 ONNX_OPSET = 17  # default ONNX domain
 ONNX_ML_OPSET = 3  # ai.onnx.ml
 # Installed with micropip in the browser on the first export (src/worker/pyodide.worker.ts pins the
@@ -342,9 +346,21 @@ def onnx_candidate(state: dict, model_id: str) -> dict:
         return {"ok": False, "reason": plain_reason(e)}
     _, X = parity_rows(state)
     proba = np.asarray(pipe.predict_proba(X), dtype=np.float64)
+    trees = hasattr(pipe.named_steps["est"], "estimators_") or hasattr(pipe.named_steps["est"], "tree_") \
+        or hasattr(pipe.named_steps["est"], "_predictors")
     return {"ok": True, "onnx": onnx_bytes, "inputs": inputs, "outputs": outputs, "opset": ONNX_OPSET,
             "parity": {"rows": records_of(X), "labels": [str(p) for p in pipe.predict(X)],
-                       "proba": [[float(p) for p in r] for r in proba]}}
+                       "proba": [[float(p) for p in r] for r in proba],
+                       "roundsBefore": "the trees" if trees else "the model"}}
+
+
+def tied_rows(proba) -> list[int]:
+    """Rows where Python's top two class probabilities are equal (within TIE_TOL)."""
+    p = np.asarray(proba, dtype=np.float64)
+    if p.ndim != 2 or p.shape[1] < 2 or not len(p):
+        return []
+    top2 = np.sort(p, axis=1)[:, -2:]
+    return [int(i) for i in np.flatnonzero(top2[:, 1] - top2[:, 0] <= TIE_TOL)]
 
 
 def parity_result(expected: dict, got_labels, got_proba) -> dict:
@@ -358,22 +374,26 @@ def parity_result(expected: dict, got_labels, got_proba) -> dict:
         return {"ok": False, "parityRows": n, "maxProbaDiff": None,
                 "reason": "The ONNX file gave a different number of answers than Python."}
     diff = float(np.max(np.abs(got_p - want_p))) if n else 0.0
-    wrong_rows = [i for i, (a, b) in enumerate(zip(want_l, got_l)) if a != b]
-    out = {"parityRows": n, "maxProbaDiff": diff}
-    if wrong_rows:
-        top2 = np.sort(want_p[wrong_rows], axis=1)[:, -2:] if want_p.shape[1] >= 2 else np.zeros((len(wrong_rows), 2))
-        ties = int(np.sum(top2[:, 1] - top2[:, 0] <= PARITY_PROBA_TOL))
-        reason = f"Its predicted class differed from Python's on {len(wrong_rows)} of {n} held-out rows"
-        if ties:
-            reason += (f" ({'on that row' if len(wrong_rows) == 1 else f'on {ties} of them'} two classes were exactly "
-                       "equally likely, so the two engines broke the tie differently)")
-        return {**out, "ok": False, "reason": reason + "."}
+    ties = set(tied_rows(want_p))
+    out = {"parityRows": n, "maxProbaDiff": diff, "tiedRowsSkipped": len(ties)}
     if not diff <= PARITY_PROBA_TOL:
+        return {**out, "ok": False, "reason": rounding_reason(diff, expected.get("roundsBefore", "the model"))}
+    wrong_rows = [i for i, (a, b) in enumerate(zip(want_l, got_l)) if a != b and i not in ties]
+    if wrong_rows:
         return {**out, "ok": False,
-                "reason": f"Its probabilities differed from Python's by up to {diff:.2g} on {n} held-out rows "
-                          f"(the limit is {PARITY_PROBA_TOL:g}). This happens when a value sits exactly on a "
-                          "split point and 32-bit rounding sends it the other way."}
+                "reason": f"Its predicted class differed from Python's on {len(wrong_rows)} of {n} held-out rows."}
     return {**out, "ok": True}
+
+
+def rounding_reason(diff: float, before: str) -> str:
+    """The plain reason when the ONNX file's probabilities drift past the limit (32-bit rounding)."""
+    return (f"The ONNX format rounds numbers to 32-bit before {before}, which changed this model's "
+            f"predictions by up to {diff:.2g}. The Python scorer is exact.")
+
+
+def ties_note(n: int) -> str:
+    """'3 tied rows skipped in the label check' (empty when there were none)."""
+    return "" if not n else f"{n} tied {'row' if n == 1 else 'rows'} skipped in the label check"
 
 
 def onnxruntime_check(candidate: dict) -> dict:
@@ -560,8 +580,11 @@ def model_card(meta: dict) -> str:
     if onnx.get("ok"):
         lines += [
             f"- `model.onnx`: the same model as an ONNX file (opset {onnx['opset']}), for onnxruntime and other "
-            f"ONNX tools. Checked against Python on {onnx['parityRows']} held-out rows: same class every time, "
-            f"probabilities within {onnx['maxProbaDiff']:.1e}.",
+            f"ONNX tools. Checked against Python on {onnx['parityRows']} held-out rows: "
+            + ("same class every time" if not onnx.get("tiedRowsSkipped") else
+               f"same class on every row except exact ties ({ties_note(onnx['tiedRowsSkipped'])}; on those rows "
+               "two classes were exactly equally likely, so the ONNX file may pick the other one)")
+            + f", probabilities within {onnx['maxProbaDiff']:.1e} on every row.",
             "- `onnx_inputs.json`: what the ONNX file expects. One input per column, shape [N, 1]: numbers as "
             "float64 (NaN when missing), categories as strings (\"\" when missing). Dates are NOT parsed inside "
             "the ONNX file: send each date column as three numbers `<column>__year`, `__month`, `__weekday` "
@@ -736,7 +759,8 @@ def bundle_files(state: dict, model_id: str, candidate: dict | None, onnx_status
     pipe = _model(state, model_id)
     ok = bool(onnx_status.get("ok")) and candidate is not None and candidate.get("ok")
     onnx = ({"ok": True, "sizeBytes": len(candidate["onnx"]), "parityRows": int(onnx_status["parityRows"]),
-             "maxProbaDiff": float(onnx_status["maxProbaDiff"]), "opset": int(candidate["opset"])}
+             "maxProbaDiff": float(onnx_status["maxProbaDiff"]),
+             "tiedRowsSkipped": int(onnx_status.get("tiedRowsSkipped", 0)), "opset": int(candidate["opset"])}
             if ok else {"ok": False, "reason": str(onnx_status.get("reason") or "Not available.")})
     meta = metadata(state, model_id, onnx, commit)
     buf = io.BytesIO()

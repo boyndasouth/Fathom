@@ -322,6 +322,8 @@ def run_search(state: dict, models: list[str], cv_folds: int, budget_seconds: fl
                         "note": NOT_OFFERED[m]})
 
     ranked = rank_results(results)
+    state["results"] = {r["modelId"]: r for r in ranked}  # the export's model card reads these (M7a)
+    state["search_rows"] = int(len(rows))
     return {"results": ranked, "rankedBy": "f1_macro", "cvFolds": folds_used, "searchRows": int(len(rows)),
             "holdoutRows": int(len(test_idx)), "seconds": round(clock() - t0, 2),
             "tooGood": too_good(ranked, state.get("findings", []))}

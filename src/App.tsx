@@ -4,6 +4,7 @@ import { useStore } from "./state/store";
 import ColumnTable from "./ui/ColumnTable";
 import Dropzone from "./ui/Dropzone";
 import ExplorePanel from "./ui/ExplorePanel";
+import ExportPanel from "./ui/ExportPanel";
 import Leaderboard from "./ui/Leaderboard";
 import TunePanel from "./ui/TunePanel";
 import PreflightPanel from "./ui/PreflightPanel";
@@ -94,6 +95,7 @@ export default function App() {
       <ExplorePanel />
       <Leaderboard />
       <TunePanel />
+      <ExportPanel />
       <ColumnTable />
       <footer className="build-stamp">Build {__BUILD_COMMIT__}</footer>
     </main>

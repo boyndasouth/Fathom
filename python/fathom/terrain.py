@@ -4,14 +4,17 @@
 dict (see src/worker/protocol.ts).
 
 - Rows: a seeded, stratified sample of at most TERRAIN_MAX_ROWS training rows (never the holdout).
-- Every trial is Pipeline(shared fitted preprocessor, estimator) with the estimator cloned per fold;
-  the preprocessor is the one every final model shares (fitted once on the training split only).
+- Cross-validation never leaks: the preprocessor is cloned and refitted on each fold's training rows
+  (as in search.py), once per fold, and every trial reuses those per-fold features. The final refit
+  uses the shared preprocessor (fitted once on the training split only), like every final model.
 - Trials run in a seeded, shuffled order so the surface fills evenly, and stop starting once the next
   one (plus the final refit) would pass the time budget; the rest are counted as skipped.
 - The best trial (highest CV F1; ties go to the earlier grid position) is refitted on the same
   search rows as the main search, scored on the holdout, and stored as "<family>_tuned" in
   state["models"], so boundaries and the error explorer can use it. Its CV score is the best of N, so
-  it is a little optimistic; the UI says so.
+  it is a little optimistic; the UI says so. A family's "refit" settings replace the speed-only
+  "fixed" ones for that final model (the forest is tuned with 30 trees and refitted with 50, as the
+  default forest on the leaderboard is).
 """
 
 from __future__ import annotations
@@ -49,6 +52,8 @@ TERRAINS: dict[str, dict] = {
     },
     "forest": {
         "fixed": {"n_estimators": 30},
+        "refit": {"n_estimators": 50},
+        "refit_note": "Tuned with 30 trees, final model uses 50.",
         "x": {"name": "max_depth", "values": [2, 4, 6, 8, 12, 16], "log": False},
         "y": {"name": "max_features", "values": [0.1, 0.2, 0.35, 0.5, 0.75, 1.0], "log": False},
     },
@@ -92,6 +97,17 @@ def _noop(*_a, **_k) -> None:
     pass
 
 
+def fold_features(transformer, X, y: np.ndarray, splits: list) -> list[tuple]:
+    """Per fold: (X_train, y_train, X_valid, y_valid) as arrays, with a clone of the UNFITTED
+    preprocessor fitted on that fold's training rows only (so validation rows never leak into it)."""
+    out = []
+    for tr, va in splits:
+        prep = clone(transformer).fit(X.iloc[tr])
+        out.append((np.asarray(prep.transform(X.iloc[tr]), dtype=np.float64), y[tr],
+                    np.asarray(prep.transform(X.iloc[va]), dtype=np.float64), y[va]))
+    return out
+
+
 def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_folds: int = CV_FOLDS_DEFAULT,
                 budget_seconds: float = 90.0, on_trial: OnTrial | None = None,
                 clock: Callable[[], float] = time.perf_counter) -> dict:
@@ -123,7 +139,7 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
         raise SearchError("A class has too few training rows to cross-validate. Merge it with another class or add rows.")
     splits = list(StratifiedKFold(n_splits=folds, shuffle=True, random_state=seed).split(X, y))
     shared = fitted_preprocessor(state)
-    Xt = np.asarray(shared.transform(X), dtype=np.float64)  # the shared preprocessor is fitted on training rows only
+    folds_data = fold_features(state["transformer"], X, y, splits)
 
     base = make_estimator(family, seed)
     base.set_params(**spec["fixed"])
@@ -149,10 +165,10 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
         est = clone(base).set_params(**params)
         s0 = clock()
         fold_scores, train_f1 = [], []
-        for tr, va in splits:
-            fitted = clone(est).fit(Xt[tr], y[tr])
-            fold_scores.append(score(fitted, Xt[va], y[va]))
-            train_f1.append(score(fitted, Xt[tr], y[tr])["f1"])
+        for X_tr, y_tr, X_va, y_va in folds_data:
+            fitted = clone(est).fit(X_tr, y_tr)
+            fold_scores.append(score(fitted, X_va, y_va))
+            train_f1.append(score(fitted, X_tr, y_tr)["f1"])
         secs = clock() - s0
         spent += secs
         f1s = [f["f1"] for f in fold_scores]
@@ -171,7 +187,7 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
         payload["best"] = {"i": best["i"], "j": best["j"]}
         on_trial("Tuning: refitting the best settings", 100.0)
         m0 = clock()
-        est = clone(base).set_params(**best["params"])
+        est = clone(base).set_params(**spec.get("refit", {}), **best["params"])
         Xs, ys_ = X_all.iloc[srows], y_all[srows]
         final = Pipeline([("prep", shared), ("est", est.fit(np.asarray(shared.transform(Xs)), ys_))])
         X_hold, y_hold = X_all.iloc[test_idx], y_all[test_idx]
@@ -183,12 +199,15 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
         payload["tuned"] = {
             "modelId": model_id, "family": family, "label": f"{LABELS[family]} (tuned)",
             "params": {**shown_params(family, est), **best["params"]},
-            "status": "done", "note": f"Best of {len(trials)} settings tried on the terrain; its CV score is a little optimistic.",
+            "status": "done",
+            "note": " ".join(filter(None, [f"Best of {len(trials)} settings tried on the terrain; its CV score is a little optimistic.",
+                                           spec.get("refit_note")])),
             "cv": _round(cv), "cvF1Std": best["cvF1Std"], "trainF1": best["trainF1"],
             "overfitGap": round(best["trainF1"] - cv["f1"], 6),
             "holdout": _round(score(final, X_hold, y_hold)),
             "errors": error_summary(model_id, final, X_hold, y_hold, hold_ids),
             "fitSeconds": round(best["seconds"] + clock() - m0, 3),
         }
+        state.setdefault("results", {})[model_id] = payload["tuned"]
     payload["seconds"] = round(clock() - t0, 2)
     return payload

@@ -523,6 +523,51 @@ export function classifyPartial(x: unknown): Partial {
   return { kind: "invalid" };
 }
 
+// ---- Payloads (M7a): export. Python: python/fathom/export.py; the worker adds the ONNX parity check.
+
+export interface ExportFile {
+  /** Path inside the bundle, e.g. "model.pkl" or "fathom/preprocess.py". */
+  name: string;
+  bytes: Uint8Array;
+}
+
+export type ExportOnnx =
+  | { ok: true; sizeBytes: number; parityRows: number; maxProbaDiff: number; opset: number }
+  | { ok: false; reason: string };
+
+export interface ExportPayload {
+  modelId: string;
+  /** Always includes model.pkl, score.py, requirements.txt, metadata.json, README.md (and fathom/, which
+   *  model.pkl needs); model.onnx and onnx_inputs.json only when `onnx.ok`. */
+  files: ExportFile[];
+  onnx: ExportOnnx;
+  ms: number;
+}
+
+export const EXPORT_REQUIRED_FILES = ["model.pkl", "score.py", "requirements.txt", "metadata.json", "README.md"] as const;
+export const EXPORT_ONNX_FILES = ["model.onnx", "onnx_inputs.json"] as const;
+
+function isExportOnnx(x: unknown): x is ExportOnnx {
+  if (!isRecord(x)) return false;
+  if (x.ok === false) return isStr(x.reason) && x.reason.length > 0;
+  return x.ok === true && isCount(x.sizeBytes) && x.sizeBytes > 0 && isCount(x.parityRows) && x.parityRows > 0 &&
+    isNum(x.maxProbaDiff) && x.maxProbaDiff >= 0 && isCount(x.opset);
+}
+
+export function isExportPayload(x: unknown): x is ExportPayload {
+  if (!isRecord(x) || !isStr(x.modelId) || !isNum(x.ms) || x.ms < 0 || !isExportOnnx(x.onnx)) return false;
+  if (!Array.isArray(x.files) || !x.files.every((f) => isRecord(f) && isStr(f.name) && f.name.length > 0 && f.bytes instanceof Uint8Array)) return false;
+  const names = (x.files as ExportFile[]).map((f) => f.name);
+  if (new Set(names).size !== names.length) return false;
+  if (!EXPORT_REQUIRED_FILES.every((n) => names.includes(n))) return false;
+  const onnxFiles = EXPORT_ONNX_FILES.filter((n) => names.includes(n)).length;
+  if (x.onnx.ok) {
+    const onnxFile = (x.files as ExportFile[]).find((f) => f.name === "model.onnx");
+    return onnxFiles === 2 && onnxFile!.bytes.byteLength === x.onnx.sizeBytes;
+  }
+  return onnxFiles === 0;
+}
+
 /**
  * Turn a Pyodide PythonError message (a whole traceback) into one short readable line.
  * Our own FathomError messages are written for beginners and are shown as they are.

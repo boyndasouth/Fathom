@@ -1,7 +1,10 @@
 // Production Pyodide worker: loads Python, writes Fathom's own .py modules into the
-// Pyodide filesystem, and answers `loadCsv`, `preflight`, `search`, `project`, `boundary` and
-// `predictRow`. `exportOnnx` replies with an `error` until its milestone lands.
-import { shortPythonError, type Evt, type JobId, type Req } from "./protocol";
+// Pyodide filesystem, and answers `loadCsv`, `preflight`, `search`, `project`, `boundary`,
+// `predictRow` and `exportOnnx` (M7a: Python builds the bundle; the ONNX parity check runs here, in
+// onnxruntime-web, the same engine the test-a-row form uses).
+import { compareParity, type OnnxInput, type OnnxOutputs, type ParityResult } from "../data/onnxFeeds";
+import { loadOnnx } from "../data/onnxRun";
+import { shortPythonError, type CellValue, type Evt, type ExportFile, type ExportOnnx, type ExportPayload, type JobId, type Req } from "./protocol";
 import { PYODIDE_INDEX_URL } from "./pyodideVersion";
 import { importPyodide, type PyModule, type PyodideInterface } from "./pyodideTypes";
 
@@ -20,6 +23,11 @@ const PACKAGES = ["numpy", "pandas", "scipy", "scikit-learn"] as const;
 let pyodide: PyodideInterface | null = null;
 let api: PyModule | null = null;
 let initPromise: Promise<void> | null = null;
+let exporterPromise: Promise<void> | null = null;
+
+// The ONNX exporter (not in Pyodide's own package list): installed with micropip from PyPI on the first
+// export. Pinned to the versions SPIKE A tested; python/fathom/export.py lists the same.
+const EXPORTER_PACKAGES = ["packaging", "onnx==1.23.2", "skl2onnx==1.21.0"] as const;
 
 function post(evt: Evt): void {
   self.postMessage(evt);
@@ -119,6 +127,90 @@ async function runArrayJob(
   }
 }
 
+/** Install the exporter once per worker. A failed install can be retried by the next export. */
+function ensureExporter(py: PyodideInterface): Promise<void> {
+  exporterPromise ??= (async () => {
+    await py.loadPackage("micropip");
+    await py.runPythonAsync(`import micropip\nawait micropip.install(${JSON.stringify(EXPORTER_PACKAGES)})`);
+  })().catch((err: unknown) => {
+    exporterPromise = null;
+    throw err;
+  });
+  return exporterPromise;
+}
+
+interface ExportCandidate {
+  ok: boolean;
+  reason?: string;
+  inputs?: OnnxInput[];
+  outputs?: OnnxOutputs;
+  parity?: { rows: Record<string, CellValue>[]; labels: string[]; proba: number[][] };
+}
+
+/**
+ * exportOnnx: 1) install the exporter (first time), 2) Python converts to ONNX, 3) onnxruntime-web runs
+ * the ONNX file on up to 200 held-out rows and compares with Python, 4) Python packs every file,
+ * with model.onnx only if step 3 passed. Any ONNX trouble still gives a bundle (with score.py).
+ */
+async function exportJob(id: JobId, modelId: string): Promise<void> {
+  const t0 = performance.now();
+  try {
+    if (initPromise) await initPromise;
+    if (!pyodide || !api) throw new Error("Python isn't ready yet. Wait for it to finish loading.");
+    const py = pyodide;
+    const a = api;
+    let status: ParityResult | { ok: false; reason: string };
+    progress(id, "Preparing the exporter (first time only, needs internet)", 5);
+    let installed = true;
+    try {
+      await ensureExporter(py);
+    } catch (err) {
+      installed = false;
+      const msg = shortPythonError(err instanceof Error ? err.message : String(err), 160);
+      status = { ok: false, reason: `The ONNX exporter couldn't be downloaded (the first export needs internet): ${msg}` };
+    }
+    if (installed) {
+      progress(id, "Converting the model to ONNX", 30);
+      const { json, bufs } = readTuple(a.export_prepare(modelId) as PyProxyLike, 1);
+      const cand = json as unknown as ExportCandidate;
+      if (cand.ok && cand.inputs && cand.outputs && cand.parity) {
+        progress(id, `Checking the ONNX file against Python on ${cand.parity.rows.length} held-out rows`, 60);
+        try {
+          const model = await loadOnnx(new Uint8Array(bufs[0]), cand.inputs, cand.outputs);
+          const answer = await model.run(cand.parity.rows);
+          await model.release();
+          status = compareParity(cand.parity, answer.labels, answer.proba);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          status = { ok: false, reason: `onnxruntime-web couldn't run the ONNX file (${msg.slice(0, 200)}).` };
+        }
+      } else {
+        status = { ok: false, reason: cand.reason ?? "The ONNX conversion failed." };
+      }
+    }
+    progress(id, "Packing the files", 85);
+    const res = a.export_finish(modelId, JSON.stringify(status!), __BUILD_COMMIT__) as PyProxyLike;
+    let names: string[];
+    let onnx: ExportOnnx;
+    const files: ExportFile[] = [];
+    try {
+      const head = JSON.parse(String(res.get(0))) as { names: string[]; onnx: ExportOnnx };
+      names = head.names;
+      onnx = head.onnx;
+      names.forEach((name, i) => files.push({ name, bytes: new Uint8Array(ownBytes(res.get(i + 1) as PyProxyLike)) }));
+    } finally {
+      res.destroy();
+    }
+    const payload: ExportPayload = { modelId, files, onnx, ms: Math.round(performance.now() - t0) };
+    const evt: Evt = { type: "result", id, payload };
+    self.postMessage(evt, { transfer: files.map((f) => f.bytes.buffer as ArrayBuffer) });
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : String(err);
+    console.error(`[fathom worker] job ${id} failed`, err);
+    post({ type: "error", id, message: shortPythonError(raw) });
+  }
+}
+
 const PROJECT_ARRAYS = [["values", (b: ArrayBuffer) => new Float32Array(b)]] as const;
 const BOUNDARY_ARRAYS = [
   ["cellClass", (b: ArrayBuffer) => new Uint8Array(b)],
@@ -182,7 +274,12 @@ self.onmessage = (e: MessageEvent<Req>) => {
       // `row` holds original values; the optional reserved key `__rowId` names a loaded row.
       void runJob(req.id, (a) => a.predict_row(req.modelId, JSON.stringify(req.row)));
       return;
-    default:
-      post({ type: "error", id: req.id, message: `"${req.type}" is not implemented yet.` });
+    case "exportOnnx":
+      void exportJob(req.id, req.modelId);
+      return;
+    default: {
+      const unknown = req as { id?: string; type?: string };
+      post({ type: "error", id: String(unknown.id ?? ""), message: `"${String(unknown.type)}" is not implemented.` });
+    }
   }
 };

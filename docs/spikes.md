@@ -186,3 +186,68 @@ The tuned random forest on the 50k sample is slightly worse on held-out rows tha
 **Budget skip:** with the dev override `?searchBudget=8`, gradient boosting on Titanic tried 14 settings and showed "22 settings not tried (time budget)"; only quads with four finished corners were drawn.
 
 **Tuned model in the other scenes:** "Decision tree (tuned)" was added to the leaderboard, appeared in the 3D view's Model menu, drew its boundary (0.03 s Titanic, 0.18 s on the 50k sample), and clicking a glowing point explained it (first call 0.9 s Titanic, 2.0 s on the 50k sample).
+
+## SPIKE A re-test (M7a): ONNX export of every family, as the full pipeline
+
+- **Date:** 2026-12-12. Same laptop.
+- **Desktop:** Python 3.12.4 venv, scikit-learn 1.8.0, skl2onnx 1.21.0, onnx 1.23.2, onnxruntime 1.32.0 (prebuilt wheels only). Tests: `python/tests/test_export.py`.
+- **Browser:** Pyodide 314.0.8; skl2onnx 1.21.0 + onnx 1.23.2 + packaging installed with micropip on the first export; the parity check runs in **onnxruntime-web 1.31.1** inside the Python worker, on inputs built by the same TypeScript code the test-a-row form uses (`src/data/onnxFeeds.ts`). Driven in headless Edge on the dev server.
+- **Data:** the Titanic-style fixture (900 rows, 180 held out) and the planted dataset with a date column (`python/tests/planted.py` `base()`, 2,000 rows, 200 held out). Seed 42. Every model is the full fitted pipeline (imputers, scaler, `OneHotEncoder(min_frequency=0.01)`, date parts, estimator).
+- **Parity rule:** on the held-out rows (at most 200), the ONNX file must give the same class on **every** row and every probability within **1e-4**. ONNX ships only then.
+
+**What it took to convert the full pipeline** (each step found by a failed attempt):
+1. The pipeline's Python-only steps (`FunctionTransformer` wrappers and the date-parts step) can't be converted. `export.py` converts a **mirror** of the fitted pipeline built from the same fitted objects: one ONNX input per used column; each date column becomes three numeric inputs `<column>__year`, `__month`, `__weekday` that are worked out **before** the graph (the documented workaround), and `onnx_inputs.json` says so.
+2. skl2onnx's string imputer needs a string "missing" marker: categories are sent as strings with `""` for missing.
+3. With float32 inputs every family converted and the classes matched, but probabilities did not: random forest up to **0.04** off, gradient boosting **0.014** (fails the 1e-4 rule).
+4. With float64 inputs, onnxruntime has no float64 kernel for ONNX's `Imputer`, so numeric imputation became IsNaN/Where; ONNX's `Scaler` multiplies by 1/std (one unit in the last place off often enough to flip a tree split), so scaling became Sub/Div, exactly what numpy does. skl2onnx then casts the joined features to float32 for the estimator, as sklearn's trees do too. After this, the forest matched to 2e-7.
+5. **Not fixed:** gradient boosting (`HistGradientBoostingClassifier`) compares float64 values with float64 split points, but the estimator receives float32 features, so a value that sits exactly on a split point can go the other way. Keeping float64 into the trees would need skl2onnx's float64 tree output, which onnxruntime rejects (the converter declares float64 probabilities; the operator returns float32). That model ships without ONNX when its parity fails.
+
+**Results** (size of `model.onnx`; desktop: largest probability difference in onnxruntime; browser: converted in Pyodide, checked in onnxruntime-web):
+
+| Family | Titanic: converts | size | desktop | browser | Date dataset: converts | size | desktop | browser |
+|---|---|---|---|---|---|---|---|---|
+| Logistic regression | yes | 2.7 KB | 8.2e-8 ✓ | ✓ | yes | 2.6 KB | 1.1e-7 ✓ | ✓ |
+| Decision tree | yes | 7.0 KB | 4.2e-8 ✓ | ✓ | yes | 7.7 KB | 4.0e-8 ✓ | ✓ |
+| Gradient boosting | yes | 205 KB | 8.3e-8 ✓ | ✓ | yes | 226 KB | **0.014 ✗** | **✗ 0.014** |
+| Random forest | yes | 529 KB | 1.8e-7 ✓ | **✗ 1 tie** | yes | 462 KB | 1.9e-7 ✓ | **✗ 1 tie** |
+| Nearest neighbours | yes | 34 KB | 2.8e-8 ✓ | ✓ | yes | 89 KB | 2.8e-8 ✓ | ✓ |
+| Random forest (tuned) | yes | 15.6 KB | 8.8e-8 ✓ | ✓ | yes | 357 KB* | 1.8e-7 ✓ | **✗ 2 ties** |
+| Baseline | yes | 3.0 KB | 0 ✓ | ✓ | yes | 2.9 KB | 0 ✓ | ✓ |
+
+\* desktop tuned on a 4 × 4 grid in the test; the browser used the full 6 × 6 grid. The browser-made ONNX files have the same sizes as the desktop ones, and run in desktop onnxruntime with the same answers as Python (Titanic: 180/180 rows, ≤ 8.3e-8).
+
+- **"✗ tie":** the forest's probabilities for that held-out row are exactly 0.5 / 0.5. sklearn picks the first class; onnxruntime-web's float32 sum tipped to the other one. The rule above is strict, so these forests ship **without** ONNX, and the reason says it was a tie. Desktop onnxruntime 1.32.0 broke the same ties like sklearn; the cause of the difference was not isolated. A 50-tree forest on a two-class problem hits exact ties often, so forests will often lack ONNX in the browser. **Builder decision:** keep the strict rule (current), or accept rows where Python's top two classes are tied within 1e-4 and say so in the status line.
+- **Errors:** no family failed to convert. A model skl2onnx can't convert gives a one-line reason, e.g. "The ONNX converter (skl2onnx) has no converter for Odd." (pytest `test_a_failed_conversion_gives_a_readable_reason`).
+- **Browser timing:** the first export takes 5.9–6.2 s (exporter download and install about 3 s, then conversion, check and packing); later exports 0.1–0.9 s each. Dates in the 200 parity rows were split by the TypeScript parser, so the browser ✓ on the date dataset also checks that it agrees with pandas.
+
+**onnxruntime-web:** version **1.31.1** (latest on npm on 2026-12-12), pinned exactly in `package.json`, imported lazily from its WASM-only entry (`onnxruntime-web/wasm`), one thread (`numThreads = 1`). Vite copies `ort-wasm-simd-threaded.wasm` (**14,848,852 bytes = 14.2 MiB**, under the 25 MiB limit) into `dist/assets`, so it is served from our own site, not jsDelivr. The worker (parity) and the page (test-a-row) share that one file. Its other builds (asyncify, JSEP: about 28 MB) are not used and not emitted.
+
+## Cross-platform pickle check (M7a)
+
+Bundles downloaded from the browser (Pyodide = 32-bit WebAssembly, Python 3.14.2), unzipped, then `python score.py --check <training CSV>` on **64-bit desktop Windows Python 3.12.4** (scikit-learn 1.8.0, pandas 3.0.2, numpy 2.4.6, scipy 1.18.1). `--check` re-scores the held-out rows and compares with the predictions Fathom made in the browser.
+
+| Family | First attempt | After the fix | Titanic (180 rows) | Date dataset (200 rows) |
+|---|---|---|---|---|
+| Baseline | loads | – | same, 0 | same, 0 |
+| Logistic regression | loads | – | same, 2.2e-16 | same, 2.2e-16 |
+| Decision tree | loads | – | same, 0 | same, 0 |
+| Gradient boosting | loads | – | same, 1.1e-16 | same, 0 |
+| Random forest (+ tuned) | loads | – | same, 0 | same, 0 |
+| Nearest neighbours | **fails**: `ValueError: Buffer dtype mismatch, expected 'const intp_t' but got 'long'` in `KDTree.__setstate__` | loads | same, 0 | same, 0 |
+
+Tree models load across platforms. Nearest neighbours' KD-tree stores index arrays sized for the platform that built it, and 64-bit Python refuses 32-bit ones. **Fix:** the exported `model.pkl` leaves the tree out (a plain `pickle.load` then gives a working brute-force model) and records which tree it had; `score.py` rebuilds the identical tree from the stored training rows (same rows and leaf size give the same tree), so predictions match the browser's exactly. The model card says this.
+
+## M7a: M6b carry-overs (seed 42)
+
+- **Tuning CV leakage fixed:** the terrain now clones and refits the preprocessor on each fold's training rows (once per fold, shared by every trial). pytest `test_terrain_cv_refits_the_preprocessor_inside_each_fold` fails on the M6b code.
+- **Tuned forest:** tuned with 30 trees, refitted with 50 like the default forest; the leaderboard note says "Tuned with 30 trees, final model uses 50." Held-out F1, tuned vs default: Titanic **0.760 vs 0.732**, 50k sample **0.689 vs 0.697**. Both are the same as in M6b to three decimals: with the settings the terrain picks (shallow trees), 30 and 50 trees give the same held-out F1 here (checked on desktop: Titanic 0.760 with either).
+
+**50k sample terrain, re-measured** (headless Edge, dev server, default 90 s budget, 6 × 6 grid, 3-fold CV; wall time from pressing Tune to the result, including the final refit):
+
+| Family | Settings tried | M7a (two runs) | M6b | Tuned holdout F1 | Default holdout F1 |
+|---|---|---|---|---|---|
+| Decision tree | 36 of 36 | 12.7 s / 13.8 s | 13.8 s | 0.656 | 0.648 |
+| Gradient boosting | 36 of 36 | 49.1 s / 52.9 s | 56.1 s | 0.705 | 0.703 |
+| Random forest | 36 of 36 | 75.8 s / 79.0 s | 67.8 s | 0.689 | 0.697 |
+
+Per-fold preprocessing costs only three extra preprocessor fits per tune. The forest is slower because its final refit now grows 50 trees instead of 30. (M6b's times were Python's own `seconds`; these are wall times, so they include a little page overhead.) The settings count is read from the panel ("Tried 36 of 36 settings") on the second run; both runs found the same best settings. Tuned and default F1 are from the first run.

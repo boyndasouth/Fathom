@@ -24,6 +24,7 @@ import ErrorPanel from "../ui/ErrorPanel";
 import type { CellValue, ProjectPayload } from "../worker/protocol";
 import { BoundaryCells, BoundaryControls, MistakeHalos } from "./Boundaries";
 import { NeighbourLinks } from "./ErrorExplorer";
+import { TestRowStar } from "./TestRowStar";
 import { useErrorExplorer } from "./useErrorExplorer";
 import { useBoundaries } from "./useBoundaries";
 
@@ -362,13 +363,15 @@ class SceneBoundary extends Component<{ fallback: (message: string) => ReactNode
 
 // ---------------------------------------------------------------- overlays
 
-function Legend({ groups, hidden, onToggle, total, shown }: {
+function Legend({ groups, hidden, onToggle, total, shown, yourRow }: {
   groups: ClassGroup[];
   hidden: Set<string>;
   onToggle(name: string): void;
   total: number;
   /** Points drawn now (fewer than total when classes are hidden or only mistakes are shown). */
   shown: number;
+  /** M7a: the test-a-row star, when there is one. */
+  yourRow: { color: string; predicted: string; where: string } | null;
 }) {
   return (
     <div className="cloud-legend" aria-label="Classes">
@@ -391,6 +394,15 @@ function Legend({ groups, hidden, onToggle, total, shown }: {
             </li>
           );
         })}
+        {yourRow && (
+          <li className="legend-star" title={`The row you entered in "Test a row" (${yourRow.where})`}>
+            <span className="star-swatch" style={{ color: yourRow.color }} aria-hidden="true">
+              ★
+            </span>
+            <span className="legend-name">Your row</span>
+            <span className="legend-count">predicted {yourRow.predicted}</span>
+          </li>
+        )}
       </ul>
       <div className="legend-total">
         {shown < total ? `${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} points shown` : `${total.toLocaleString("en-US")} points`} · click a
@@ -571,6 +583,20 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
   // (the view changed under a still mouse) or on a point that is now hidden is dropped, not shown stale.
   const pinnedRow = pinned === null ? null : rowForInstance(pinned, pca.rowIds, count);
   const pinnedHere = pinnedRow === null ? null : pinned;
+  // M7a: the pinned row prefills the test-a-row form.
+  useEffect(() => {
+    useStore.getState().setSelectedRow(pinnedHere === null ? null : valuesOf(pinnedHere));
+  }, [pinnedHere, valuesOf]);
+  useEffect(() => () => useStore.getState().setSelectedRow(null), []);
+  const testRow = useStore((s) => s.testRow);
+  const starColor = useMemo(() => {
+    if (!testRow) return "#ffffff";
+    return groups.find((g) => g.members.includes(testRow.predicted))?.color ?? "#BBBBBB";
+  }, [groups, testRow]);
+  const starXyz = useMemo(
+    () => (testRow && active === "pca" ? (testRow.rowPca.map((v, a) => (v - center[a]) * scale) as [number, number, number]) : null),
+    [testRow, active, center, scale],
+  );
   const hoverRow = hover === null || hover.source !== positions ? null : rowForInstance(hover.index, pca.rowIds, count, visible);
   const hoverHere = hoverRow === null ? null : hover;
 
@@ -582,7 +608,14 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
 
   const overlays = (
     <>
-      <Legend groups={groups} hidden={hidden} onToggle={toggle} total={count} shown={shownCount} />
+      <Legend
+        groups={groups}
+        hidden={hidden}
+        onToggle={toggle}
+        total={count}
+        shown={shownCount}
+        yourRow={testRow && { color: starColor, predicted: testRow.predicted, where: active === "pca" && webgl ? "star in the PCA view" : "shown in the 3D PCA view only" }}
+      />
       {hoverHere && (
         <div className="cloud-tooltip" style={{ left: hoverHere.x + 12, top: hoverHere.y + 12 }}>
           <span className="swatch" style={{ background: hexColors[hoverHere.index] }} /> {pca.labels[hoverHere.index]} · row{" "}
@@ -704,6 +737,7 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
               {pred && <BoundaryCells key={pred.gridSize} payload={pred} mode={b.mode} classColors={classColors} center={center} scale={scale} />}
               {pred && <MistakeHalos positions={positions} wrong={wrong} radius={radius} />}
               {links && <NeighbourLinks origin={links.origin} targets={links.targets} radius={radius} />}
+              {starXyz && <TestRowStar xyz={starXyz} color={starColor} radius={radius} />}
               <Picker positions={positions} visible={visible} onHover={onHover} onPick={onPick} />
               <OrbitControls makeDefault enableDamping={false} />
               {showFps && <FpsCounter target={fpsRef} />}

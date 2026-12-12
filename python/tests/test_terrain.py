@@ -174,3 +174,75 @@ def test_worker_terrain_request():
         worker_api.search(json.dumps(["tree", "forest"]), 3, 10, None, json.dumps({"gridSize": 4}))
     with pytest.raises(worker_api.FathomError, match="not \"logreg\""):
         worker_api.search(json.dumps(["logreg"]), 3, 10, None, json.dumps({"gridSize": 4}))
+
+
+# ---------------------------------------------------------------- M7a carry-overs
+
+
+def test_terrain_cv_refits_the_preprocessor_inside_each_fold(monkeypatch):
+    """No fold's preprocessor may have seen that fold's validation rows (M6b leaked: it reused the
+    preprocessor fitted on the whole training split)."""
+    from sklearn.compose import ColumnTransformer
+    from sklearn.model_selection import StratifiedKFold
+
+    from fathom.preflight import labels
+
+    state = prepared()
+    fitted_on: list[set[int]] = []
+    real = ColumnTransformer.fit_transform
+
+    def recording(self, X, y=None, **kw):
+        fitted_on.append(set(int(i) for i in X.index))
+        return real(self, X, y, **kw)
+
+    monkeypatch.setattr(ColumnTransformer, "fit_transform", recording)
+    fitted_on.clear()
+    out = run_terrain(state, "tree", grid_size=4, budget_seconds=1e6)
+    df, seed = state["df"], state["seed"]
+    y_all = labels(df["target"])
+    rows = terrain.terrain_rows(np.asarray(state["split"][0]), y_all, seed)
+    X = df.drop(columns=["target"]).iloc[rows]
+    splits = list(StratifiedKFold(n_splits=out["cvFolds"], shuffle=True, random_state=seed).split(X, y_all[rows]))
+    fold_fits = [f for f in fitted_on if len(f) < len(rows)]
+    assert len(fold_fits) == len(splits)  # one preprocessor fit per fold, not one per trial
+    for tr, va in splits:
+        train_ids, valid_ids = set(int(i) for i in X.index[tr]), set(int(i) for i in X.index[va])
+        assert train_ids in fold_fits
+        for f in fold_fits:
+            if f == train_ids:
+                assert not (f & valid_ids)
+
+
+def test_terrain_scores_change_only_by_the_leak_fix():
+    """Per-fold preprocessing gives the same scores as a Pipeline cross-validated by hand."""
+    from sklearn.base import clone
+    from sklearn.model_selection import StratifiedKFold
+    from sklearn.pipeline import Pipeline
+
+    from fathom.preflight import labels
+    from fathom.search import score
+
+    state = prepared()
+    out = run_terrain(state, "tree", grid_size=4, budget_seconds=1e6)
+    t = out["trials"][0]
+    df, seed = state["df"], state["seed"]
+    y_all = labels(df["target"])
+    rows = terrain.terrain_rows(np.asarray(state["split"][0]), y_all, seed)
+    X, y = df.drop(columns=["target"]).iloc[rows], y_all[rows]
+    est = make_estimator("tree", seed).set_params(**t["params"])
+    f1s = []
+    for tr, va in StratifiedKFold(n_splits=out["cvFolds"], shuffle=True, random_state=seed).split(X, y):
+        pipe = Pipeline([("prep", clone(state["transformer"])), ("est", clone(est))]).fit(X.iloc[tr], y[tr])
+        f1s.append(score(pipe, X.iloc[va], y[va])["f1"])
+    assert t["cvF1"] == pytest.approx(float(np.mean(f1s)), abs=1e-6)
+
+
+def test_tuned_forest_is_tuned_with_30_trees_and_refitted_with_50():
+    state = prepared()
+    out = run_terrain(state, "forest", grid_size=4, budget_seconds=1e6)
+    final = state["models"]["forest_tuned"].named_steps["est"]
+    assert final.n_estimators == 50 == make_estimator("forest", 42).n_estimators
+    assert len(final.estimators_) == 50
+    assert out["tuned"]["params"]["n_estimators"] == 50
+    assert "Tuned with 30 trees, final model uses 50" in out["tuned"]["note"]
+    assert TERRAINS["forest"]["fixed"]["n_estimators"] == 30

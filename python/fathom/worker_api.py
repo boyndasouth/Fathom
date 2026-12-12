@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from .boundary import boundary as run_boundary
+from . import export
 from .explain import explain_row
 from .preflight import make_holdout_split, run_preflight
 from .preprocess import plan_preprocessing
@@ -52,7 +53,7 @@ def load_csv(csv_text: str, target: str, seed: int) -> str:
     seed = int(seed)
     # source_rows: each kept row's position among the CSV's data rows, so the cloud can name it.
     STATE.update(df=df, target=target, seed=seed, split=make_holdout_split(df[target], seed),
-                 source_rows=np.flatnonzero(keep))
+                 source_rows=np.flatnonzero(keep), csv_rows=int(len(keep)))
     return _json({"rows": int(len(df)), "columns": int(df.shape[1]), "droppedMissingTarget": missing_target})
 
 
@@ -66,7 +67,10 @@ def preflight(progress=None) -> str:
     transformer, columns = plan_preprocessing(df, target, seed)
     STATE["transformer"] = transformer
     STATE["findings"] = findings
+    STATE["columns"] = columns
     STATE.pop("models", None)
+    STATE.pop("results", None)
+    STATE.pop("export", None)
     STATE.pop("projection", None)
     STATE.pop("fitted_preprocessor", None)
     STATE.pop("fitted_preprocessor_src", None)
@@ -144,3 +148,38 @@ def predict_row(model_id: str, row_json: str) -> str:
     except ProjectError as e:
         raise FathomError(str(e)) from e
     return _json(payload)
+
+
+def export_prepare(model_id: str):
+    """Export step 1 (M7a), after the exporter packages are installed: convert the model to ONNX.
+
+    Returns (json, onnx bytes, or b"" when conversion failed). The JSON is the candidate without its
+    bytes: {"ok", "reason"?, "inputs", "outputs", "opset", "parity": {"rows", "labels", "proba"}}. The
+    worker runs the ONNX file on `parity.rows` with onnxruntime-web and compares, then calls
+    `export_finish` with the result."""
+    try:
+        try:
+            cand = export.onnx_candidate(STATE, str(model_id))
+        except ImportError as e:
+            cand = {"ok": False, "reason": f"The ONNX converter couldn't be loaded ({e})."}
+    except ProjectError as e:
+        raise FathomError(str(e)) from e
+    STATE["export"] = {"modelId": str(model_id), "candidate": cand}
+    return _json({k: v for k, v in cand.items() if k != "onnx"}), cand.get("onnx", b"")
+
+
+def export_finish(model_id: str, status_json: str, commit: str = "dev"):
+    """Export step 2: every file of the bundle. `status_json` is the parity result from the worker
+    ({"ok": true, "parityRows", "maxProbaDiff"} or {"ok": false, "reason"}); model.onnx is included only
+    when it is ok AND `export_prepare` made a candidate for this model.
+
+    Returns (json {"names": [...], "onnx": {...}}, bytes of each file in that order)."""
+    status = json.loads(status_json)
+    held = STATE.get("export") or {}
+    candidate = held.get("candidate") if held.get("modelId") == str(model_id) else None
+    try:
+        files = export.bundle_files(STATE, str(model_id), candidate, status, str(commit))
+    except ProjectError as e:
+        raise FathomError(str(e)) from e
+    onnx = json.loads(next(b for n, b in files if n == "metadata.json"))["onnx"]
+    return (_json({"names": [n for n, _ in files], "onnx": onnx}), *(b for _, b in files))

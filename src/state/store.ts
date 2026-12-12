@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { detectTask, guessTarget, type DatasetProfile, type TaskType } from "../data/profile";
 import { mergePartial, rankResults, searchCheckCode } from "../data/leaderboard";
-import type { ModelResult, PreflightPayload, SearchPayload, TerrainPayload, TerrainStart, TrialResult, TuneFamily } from "../worker/protocol";
+import type { CellValue, ModelResult, PreflightPayload, SearchPayload, TerrainPayload, TerrainStart, TrialResult, TuneFamily } from "../worker/protocol";
 import type { StallReason } from "../worker/watchdog";
 
 export type WorkerStatus =
@@ -57,6 +57,16 @@ export type TuneState =
   | { kind: "done"; payload: TerrainPayload; runId: number; added: boolean }
   | { kind: "error"; family: TuneFamily; message: string; start: TerrainStart | null; trials: TrialResult[] };
 
+/** M7a: a hand-entered row from the test-a-row form, drawn as a star in the 3D cloud (PCA view). */
+export interface TestRowMark {
+  /** Position in the cloud's PCA (from Python's predictRow, the same PCA as the 3D view). */
+  rowPca: [number, number, number];
+  predicted: string;
+  modelLabel: string;
+  /** Which engine made the prediction shown to the user. */
+  engine: "onnx" | "python";
+}
+
 export type DbStatus = { kind: "loading" } | { kind: "ready" } | { kind: "error"; message: string };
 
 export interface LoadedFile {
@@ -87,6 +97,10 @@ interface FathomState {
   preflight: PreflightState;
   search: SearchState;
   tune: TuneState;
+  /** M7a: original values of the row pinned in the 3D cloud (prefills the test-a-row form), or null. */
+  selectedRow: Record<string, CellValue> | null;
+  /** M7a: the test-a-row result shown as a star in the cloud, or null. */
+  testRow: TestRowMark | null;
 
   setWorkerStatus(s: WorkerStatus): void;
   setDbStatus(s: DbStatus): void;
@@ -107,6 +121,8 @@ interface FathomState {
   tuneProgress(stage: string, pct: number, part?: { start?: TerrainStart; trial?: TrialResult }): void;
   /** Put the finished tune's model on the leaderboard (same search run only). Returns false if it can't. */
   addTunedToLeaderboard(): boolean;
+  setSelectedRow(row: Record<string, CellValue> | null): void;
+  setTestRow(mark: TestRowMark | null): void;
   /** A new file failed to load: forget the previous one so the screen never mixes the two. */
   clearFile(error: string): void;
 }
@@ -131,8 +147,12 @@ export const useStore = create<FathomState>()((set, get) => ({
   preflight: { kind: "idle" },
   search: { kind: "idle" },
   tune: { kind: "idle" },
+  selectedRow: null,
+  testRow: null,
 
   setWorkerStatus: (workerStatus) => set({ workerStatus }),
+  setSelectedRow: (selectedRow) => set({ selectedRow }),
+  setTestRow: (testRow) => set({ testRow }),
   setDbStatus: (dbStatus) => set({ dbStatus }),
   setBusy: (busy) => set({ busy }),
   setError: (error) => set({ error, busy: null }),
@@ -150,6 +170,8 @@ export const useStore = create<FathomState>()((set, get) => ({
       preflight: { kind: "idle" },
       search: { kind: "idle" },
       tune: { kind: "idle" },
+      selectedRow: null,
+      testRow: null,
     });
   },
   setProfile: (profile, sampleId) => {
@@ -166,18 +188,20 @@ export const useStore = create<FathomState>()((set, get) => ({
       preflight: { kind: "idle" },
       search: { kind: "idle" },
       tune: { kind: "idle" },
+      selectedRow: null,
+      testRow: null,
     });
   },
   clearFile: (error) =>
-    set({ file: null, profile: null, targetColumn: null, taskType: null, sampled: false, sampleId: null, busy: null, error, preflight: { kind: "idle" }, search: { kind: "idle" }, tune: { kind: "idle" } }),
+    set({ file: null, profile: null, targetColumn: null, taskType: null, sampled: false, sampleId: null, busy: null, error, preflight: { kind: "idle" }, search: { kind: "idle" }, tune: { kind: "idle" }, selectedRow: null, testRow: null }),
   setTarget: (name) => {
     const { profile } = get();
     if (!profile) return;
-    set({ targetColumn: name, taskType: taskFor(profile, name), preflight: { kind: "idle" }, search: { kind: "idle" }, tune: { kind: "idle" } });
+    set({ targetColumn: name, taskType: taskFor(profile, name), preflight: { kind: "idle" }, search: { kind: "idle" }, tune: { kind: "idle" }, selectedRow: null, testRow: null });
   },
-  setPreflight: (preflight) => set({ preflight, search: { kind: "idle" }, tune: { kind: "idle" } }),
+  setPreflight: (preflight) => set({ preflight, search: { kind: "idle" }, tune: { kind: "idle" }, selectedRow: null, testRow: null }),
   // A new search replaces every model in Python, the tuned one included.
-  setSearch: (search) => set(search.kind === "running" ? { search, tune: { kind: "idle" } } : { search }),
+  setSearch: (search) => set(search.kind === "running" ? { search, tune: { kind: "idle" }, testRow: null } : { search }),
   setTune: (tune) => set({ tune }),
   tuneProgress: (stage, pct, part) => {
     const cur = get().tune;

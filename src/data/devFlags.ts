@@ -21,3 +21,8 @@ export function devShowFps(): boolean {
 export function devNoWebgl(): boolean {
   return param("nowebgl") === "1";
 }
+
+/** `?parity=1`: test-a-row also asks Python and shows whether ONNX and Python agree (M7a). */
+export function devParity(): boolean {
+  return param("parity") === "1";
+}

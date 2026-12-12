@@ -178,3 +178,24 @@ table.confusion caption { caption-side: top; text-align: left; padding-bottom: 4
 .terrain-tooltip { white-space: normal; max-width: 320px; }
 .tune-result { margin-top: 8px; }
 .tune-added { padding: 6px 10px; border-radius: 6px; }
+
+/* M7a: export and test a row */
+.export-panel { margin: 24px 0; }
+.export-panel .search-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 8px 0; }
+.export-result .notice-ok { padding: 6px 10px; border-radius: 6px; }
+.export-result .notice { padding: 6px 10px; }
+.export-panel button.link { margin-left: 8px; padding: 0; border: 0; background: transparent; color: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
+.export-files { margin: 4px 0 8px; padding-left: 20px; font-size: 0.9rem; }
+.test-row { margin-top: 20px; }
+.test-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 16px; margin: 8px 0; }
+.test-form label { display: flex; flex-direction: column; gap: 2px; }
+.test-form .test-col { font-weight: 600; font-size: 0.9rem; }
+.test-form input, .test-form select { max-width: 100%; }
+.test-result { margin-top: 8px; padding: 10px 14px; border-radius: 8px; background: rgba(127, 127, 127, 0.1); }
+.test-result .engine { font-size: 0.9rem; }
+.test-result .engine-onnx { font-weight: 600; }
+.test-result .notice-ok { padding: 6px 10px; border-radius: 6px; }
+.test-proba { max-width: 420px; }
+.proba-bar { display: inline-block; height: 0.7em; background: rgba(59, 130, 246, 0.6); border-radius: 2px; vertical-align: middle; }
+.cloud-legend .legend-star { display: flex; align-items: center; gap: 6px; padding: 2px 4px; }
+.cloud-legend .star-swatch { font-size: 1.1rem; line-height: 1; text-shadow: 0 0 2px #fff; }

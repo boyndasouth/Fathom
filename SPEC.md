@@ -75,7 +75,7 @@ type Req =
 // Events (worker -> main)
 type Evt =
   | { type: "ready"; pyodideVersion: string; sklearnVersion: string }
-  | { type: "progress"; id: JobId; stage: string; pct: number }
+  | { type: "progress"; id: JobId; stage: string; pct: number; partial?: unknown } // partial: e.g. one finished ModelResult during search
   | { type: "result"; id: JobId; payload: unknown }
   | { type: "error"; id: JobId; message: string };
 
@@ -103,11 +103,13 @@ fathom/
       project.py
       boundary.py
       export.py
+      worker_api.py     # keeps data, target, seed, holdout split, preprocessor, fitted models between calls
     tests/              # pytest, runnable on desktop Python
   src/
     worker/
       pyodide.worker.ts
-      protocol.ts
+      protocol.ts       # also holds payload types (LoadCsvResult, PreflightPayload, SearchPayload, ...)
+      client.ts         # owns the worker, watchdog/stall handling
     data/
       duckdb.ts
       profile.ts

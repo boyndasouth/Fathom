@@ -29,3 +29,6 @@ __pycache__/
 
 # Generated test fixtures (npm run fixtures)
 tests/fixtures/generated/
+
+# Python virtual environment (desktop tests)
+.venv/

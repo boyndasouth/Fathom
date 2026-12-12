@@ -3,9 +3,10 @@ import { getDb } from "./data/duckdb";
 import { useStore } from "./state/store";
 import ColumnTable from "./ui/ColumnTable";
 import Dropzone from "./ui/Dropzone";
+import PreflightPanel from "./ui/PreflightPanel";
 import SizeWarning from "./ui/SizeWarning";
 import TargetPicker from "./ui/TargetPicker";
-import { isEvt, type Req } from "./worker/protocol";
+import { startPython, stopPython } from "./worker/client";
 
 export default function App() {
   const status = useStore((s) => s.workerStatus);
@@ -15,34 +16,11 @@ export default function App() {
   const [elapsed, setElapsed] = useState(0);
 
   // Python worker: start once per mount, terminate on unmount (StrictMode mounts twice in dev).
-  // It warms up in the background while the user reads the profile. The CSV is not sent yet (M2).
+  // It warms up in the background while the user reads the profile. A watchdog offers
+  // "Try again" if loading stalls (see worker/client.ts).
   useEffect(() => {
-    const { setWorkerStatus } = useStore.getState();
-    const worker = new Worker(new URL("./worker/pyodide.worker.ts", import.meta.url), { type: "module" });
-    worker.onmessage = (e: MessageEvent<unknown>) => {
-      const evt = e.data;
-      if (!isEvt(evt)) {
-        console.warn("Ignoring unknown message from worker", evt);
-        return;
-      }
-      switch (evt.type) {
-        case "progress":
-          setWorkerStatus({ kind: "loading", stage: evt.stage });
-          break;
-        case "ready":
-          setWorkerStatus({ kind: "ready", pyodideVersion: evt.pyodideVersion, sklearnVersion: evt.sklearnVersion });
-          break;
-        case "error":
-          setWorkerStatus({ kind: "error", message: evt.message });
-          break;
-        case "result":
-          break;
-      }
-    };
-    worker.onerror = (e) => setWorkerStatus({ kind: "error", message: e.message || "The Python worker crashed." });
-    const init: Req = { type: "init" };
-    worker.postMessage(init);
-    return () => worker.terminate();
+    startPython();
+    return () => stopPython();
   }, []);
 
   // DuckDB: start early in its own worker so it is warm when a file is dropped.
@@ -79,6 +57,15 @@ export default function App() {
           </>
         )}
         {status.kind === "error" && <>Python failed to load: {status.message}</>}
+        {status.kind === "stalled" && (
+          <>
+            Python is taking too long to load. This is usually a slow download.{" "}
+            <button type="button" onClick={() => startPython()}>
+              Try again
+            </button>
+            <span className="stage">Reloading the page also works.</span>
+          </>
+        )}
         <br />
         <span className="stage">
           {dbStatus.kind === "loading" && "Table engine (DuckDB) loading…"}
@@ -100,6 +87,7 @@ export default function App() {
       )}
       <SizeWarning />
       <TargetPicker />
+      <PreflightPanel />
       <ColumnTable />
     </main>
   );

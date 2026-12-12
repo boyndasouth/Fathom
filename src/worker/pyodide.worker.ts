@@ -1,46 +1,99 @@
-// Production Pyodide worker. Handles only `init` so far; every other request
-// replies with an `error` saying it is not implemented yet (loadCsv arrives in M2).
-import type { Evt, Req } from "./protocol";
+// Production Pyodide worker: loads Python, writes Fathom's own .py modules into the
+// Pyodide filesystem, and answers `loadCsv` and `preflight`. Later requests (search, ...)
+// reply with an `error` until their milestone lands.
+import { shortPythonError, type Evt, type JobId, type Req } from "./protocol";
 import { PYODIDE_INDEX_URL } from "./pyodideVersion";
-import { importPyodide, type PyodideInterface } from "./pyodideTypes";
+import { importPyodide, type PyModule, type PyodideInterface } from "./pyodideTypes";
+
+// python/fathom/*.py, bundled as text. They stay plain .py files so desktop pytest can import them.
+const PY_SOURCES = import.meta.glob("../../python/fathom/*.py", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+
+const PY_ROOT = "/home/pyodide/fathom_src";
+// Loaded one at a time so the app sees progress between each (and can spot a stalled download).
+// scikit-learn's own dependencies (joblib, threadpoolctl) come with it.
+const PACKAGES = ["numpy", "pandas", "scipy", "scikit-learn"] as const;
 
 let pyodide: PyodideInterface | null = null;
+let api: PyModule | null = null;
 let initPromise: Promise<void> | null = null;
 
 function post(evt: Evt): void {
   self.postMessage(evt);
 }
 
-function progress(stage: string, pct: number): void {
-  post({ type: "progress", id: "init", stage, pct });
+function progress(id: JobId, stage: string, pct: number): void {
+  post({ type: "progress", id, stage, pct: Math.max(0, Math.min(100, pct)) });
+}
+
+function writePythonSources(py: PyodideInterface): void {
+  py.FS.mkdirTree(`${PY_ROOT}/fathom`);
+  for (const [path, text] of Object.entries(PY_SOURCES)) {
+    const name = path.split("/").at(-1)!;
+    py.FS.writeFile(`${PY_ROOT}/fathom/${name}`, text);
+  }
+  py.runPython(`import sys\nif ${JSON.stringify(PY_ROOT)} not in sys.path: sys.path.insert(0, ${JSON.stringify(PY_ROOT)})`);
 }
 
 async function init(): Promise<void> {
-  progress("Downloading Python (Pyodide)", 5);
+  progress("init", "Downloading Python (Pyodide)", 2);
   const mod = await importPyodide(PYODIDE_INDEX_URL);
-  pyodide = await mod.loadPyodide({ indexURL: PYODIDE_INDEX_URL });
+  const py = await mod.loadPyodide({ indexURL: PYODIDE_INDEX_URL });
+  progress("init", "Python started", 20);
 
-  progress("Downloading numpy, pandas, scikit-learn", 40);
-  await pyodide.loadPackage(["numpy", "pandas", "scikit-learn"]);
+  for (let i = 0; i < PACKAGES.length; i++) {
+    const name = PACKAGES[i];
+    const pct = 20 + (65 * i) / PACKAGES.length;
+    progress("init", `Downloading ${name} (${i + 1} of ${PACKAGES.length})`, pct);
+    await py.loadPackage(name);
+    progress("init", `Loaded ${name}`, 20 + (65 * (i + 1)) / PACKAGES.length);
+  }
 
-  progress("Importing scikit-learn", 85);
-  const sklearnVersion = String(
-    await pyodide.runPythonAsync("import numpy, pandas, sklearn\nsklearn.__version__"),
-  );
-  console.info(`[fathom worker] Pyodide ${pyodide.version}, scikit-learn ${sklearnVersion}`);
-  post({ type: "ready", pyodideVersion: pyodide.version, sklearnVersion });
+  progress("init", "Importing scikit-learn", 88);
+  const sklearnVersion = String(await py.runPythonAsync("import numpy, pandas, sklearn\nsklearn.__version__"));
+  writePythonSources(py);
+  progress("init", "Loading Fathom's Python code", 95);
+  api = py.pyimport("fathom.worker_api");
+  pyodide = py;
+  console.info(`[fathom worker] Pyodide ${py.version}, scikit-learn ${sklearnVersion}`);
+  post({ type: "ready", pyodideVersion: py.version, sklearnVersion });
+}
+
+/** Run one Python call that returns a JSON string, and post `result` or a short `error`. */
+async function runJob(id: JobId, call: (api: PyModule) => unknown): Promise<void> {
+  try {
+    if (initPromise) await initPromise;
+    if (!pyodide || !api) throw new Error("Python isn't ready yet. Wait for it to finish loading.");
+    const json = call(api);
+    post({ type: "result", id, payload: JSON.parse(String(json)) as unknown });
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : String(err);
+    console.error(`[fathom worker] job ${id} failed`, err);
+    post({ type: "error", id, message: shortPythonError(raw) });
+  }
 }
 
 self.onmessage = (e: MessageEvent<Req>) => {
   const req = e.data;
-  if (req.type === "init") {
-    if (!initPromise) {
-      initPromise = init().catch((err: unknown) => {
-        initPromise = null;
-        post({ type: "error", id: "init", message: err instanceof Error ? err.message : String(err) });
-      });
-    }
-    return;
+  switch (req.type) {
+    case "init":
+      if (!initPromise) {
+        initPromise = init().catch((err: unknown) => {
+          initPromise = null;
+          post({ type: "error", id: "init", message: err instanceof Error ? err.message : String(err) });
+        });
+      }
+      return;
+    case "loadCsv":
+      void runJob(req.id, (a) => a.load_csv(req.csvText, req.targetColumn, req.seed));
+      return;
+    case "preflight":
+      void runJob(req.id, (a) => a.preflight((stage: string, pct: number) => progress(req.id, stage, pct)));
+      return;
+    default:
+      post({ type: "error", id: req.id, message: `"${req.type}" is not implemented yet.` });
   }
-  post({ type: "error", id: req.id, message: `"${req.type}" is not implemented yet.` });
 };

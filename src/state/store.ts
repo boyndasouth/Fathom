@@ -1,9 +1,26 @@
 import { create } from "zustand";
 import { detectTask, guessTarget, type DatasetProfile, type TaskType } from "../data/profile";
+import type { PreflightPayload } from "../worker/protocol";
+import type { StallReason } from "../worker/watchdog";
 
 export type WorkerStatus =
   | { kind: "loading"; stage: string }
   | { kind: "ready"; pyodideVersion: string; sklearnVersion: string }
+  | { kind: "error"; message: string }
+  /** Loading took too long (watchdog); the worker was terminated and can be restarted. */
+  | { kind: "stalled"; reason: StallReason };
+
+export type PreflightState =
+  | { kind: "idle" }
+  | { kind: "running"; stage: string; pct: number }
+  | {
+      kind: "done";
+      payload: PreflightPayload;
+      /** Same data + seed must give the same code (findings and column plan only, not timing). */
+      checkCode: string;
+      droppedMissingTarget: number;
+      sampled: boolean;
+    }
   | { kind: "error"; message: string };
 
 export type DbStatus = { kind: "loading" } | { kind: "ready" } | { kind: "error"; message: string };
@@ -33,6 +50,7 @@ interface FathomState {
   /** Plain text of what is running right now ("Reading file…"), or null. */
   busy: string | null;
   error: string | null;
+  preflight: PreflightState;
 
   setWorkerStatus(s: WorkerStatus): void;
   setDbStatus(s: DbStatus): void;
@@ -43,6 +61,7 @@ interface FathomState {
   /** Same file, new profile (sample on/off): keeps the chosen target if it still exists. */
   setProfile(profile: DatasetProfile, sampleId: string | null): void;
   setTarget(name: string): void;
+  setPreflight(p: PreflightState): void;
   /** A new file failed to load: forget the previous one so the screen never mixes the two. */
   clearFile(error: string): void;
 }
@@ -64,6 +83,7 @@ export const useStore = create<FathomState>()((set, get) => ({
   sampleId: null,
   busy: null,
   error: null,
+  preflight: { kind: "idle" },
 
   setWorkerStatus: (workerStatus) => set({ workerStatus }),
   setDbStatus: (dbStatus) => set({ dbStatus }),
@@ -80,18 +100,29 @@ export const useStore = create<FathomState>()((set, get) => ({
       taskType: taskFor(profile, targetColumn),
       busy: null,
       error: null,
+      preflight: { kind: "idle" },
     });
   },
   setProfile: (profile, sampleId) => {
     const prev = get().targetColumn;
     const targetColumn = profile.columns.some((c) => c.name === prev) ? prev : guessTarget(profile) || null;
-    set({ profile, sampled: profile.sampled, sampleId, targetColumn, taskType: taskFor(profile, targetColumn), busy: null, error: null });
+    set({
+      profile,
+      sampled: profile.sampled,
+      sampleId,
+      targetColumn,
+      taskType: taskFor(profile, targetColumn),
+      busy: null,
+      error: null,
+      preflight: { kind: "idle" },
+    });
   },
   clearFile: (error) =>
-    set({ file: null, profile: null, targetColumn: null, taskType: null, sampled: false, sampleId: null, busy: null, error }),
+    set({ file: null, profile: null, targetColumn: null, taskType: null, sampled: false, sampleId: null, busy: null, error, preflight: { kind: "idle" } }),
   setTarget: (name) => {
     const { profile } = get();
     if (!profile) return;
-    set({ targetColumn: name, taskType: taskFor(profile, name) });
+    set({ targetColumn: name, taskType: taskFor(profile, name), preflight: { kind: "idle" } });
   },
+  setPreflight: (preflight) => set({ preflight }),
 }));

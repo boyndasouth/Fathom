@@ -9,6 +9,14 @@ export const LIMITS = {
   sampleRows: 50_000,
 } as const;
 
+/**
+ * Python loading watchdog (M2). Live loads took 23-80 s, and one stalled for over 120 s while
+ * downloading packages. Show "Try again" when no progress arrives for this long...
+ */
+export const PY_LOAD_IDLE_MS = 45_000;
+/** ...or when loading takes longer than this in total. */
+export const PY_LOAD_TOTAL_MS = 150_000;
+
 export interface SizeCheck {
   tooBig: boolean;
   /** Plain-language reasons, empty when the file is fine. */

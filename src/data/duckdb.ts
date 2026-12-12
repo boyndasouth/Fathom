@@ -107,3 +107,22 @@ export async function tableFingerprint(table: string): Promise<string> {
   const [row] = await query(`SELECT hash(list(h ORDER BY h))::VARCHAR AS fp FROM (SELECT hash(t) AS h FROM ${quoteIdent(table)} t)`);
   return String(row.fp);
 }
+
+/**
+ * Export a table as CSV text, for the Python worker. Rows are ordered by a hash of each row so
+ * the same table always gives the same text (the holdout split depends on row order).
+ * The file lives only in DuckDB's in-memory filesystem; nothing leaves the browser.
+ */
+export async function exportCsv(table: string): Promise<string> {
+  const db = await getDb();
+  const out = "fathom-export.csv";
+  await db.dropFile(out).catch(() => null);
+  await query(
+    `COPY (SELECT t.* FROM ${quoteIdent(table)} t ORDER BY hash(t)) TO '${out}' (FORMAT csv, HEADER true, DELIMITER ',')`,
+  );
+  try {
+    return new TextDecoder().decode(await db.copyFileToBuffer(out));
+  } finally {
+    await db.dropFile(out).catch(() => null);
+  }
+}

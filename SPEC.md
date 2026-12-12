@@ -26,7 +26,7 @@ Fathom is an offline, browser-based AutoML tool for **tabular data** that explai
 - Model search with cross-validation across 3–4 families (up to 6–7 if time allows).
 - 3D scenes: data cloud, decision boundaries, hyperparameter terrain, error explorer.
 - Export: ONNX model and a test-a-row panel (subject to the ONNX spike).
-- Installable PWA, deployed on Cloudflare Pages.
+- Installable PWA, deployed as static files on Cloudflare Workers (free plan).
 
 ### Out of scope (list as "Future work" in the README)
 Images, text, audio, time series, clustering, anomaly detection, accounts, server-side storage, Kaggle API integration, Chrome extension, goal compiler (LLM-based), paid services.
@@ -74,7 +74,7 @@ type Req =
 
 // Events (worker -> main)
 type Evt =
-  | { type: "ready"; pyodideVersion: string }
+  | { type: "ready"; pyodideVersion: string; sklearnVersion: string }
   | { type: "progress"; id: JobId; stage: string; pct: number }
   | { type: "result"; id: JobId; payload: unknown }
   | { type: "error"; id: JobId; message: string };
@@ -135,7 +135,7 @@ fathom/
 Each milestone ends with a working, demo-able state. Ask Claude for the prompt for one milestone at a time. Day mapping is a guide.
 
 ### M0: Scaffold and spikes (Day 1, morning)
-- Vite + React + TypeScript app, deployed to Cloudflare Pages (empty shell is fine).
+- Vite + React + TypeScript app, deployed to Cloudflare Workers static assets, free plan (empty shell is fine).
 - Pyodide loads in a Web Worker; `ready` event shows the version; scikit-learn imports.
 - **SPIKE A (ONNX):** test whether a scikit-learn model can be converted to ONNX inside Pyodide (for example with skl2onnx). Record the result. **Fallback:** export from the optional Modal path, or ship a downloadable standalone Python scorer instead of ONNX.
 - **SPIKE B (packages):** list which of scikit-learn, xgboost, lightgbm are available in the Pyodide version used. Use only what is confirmed.

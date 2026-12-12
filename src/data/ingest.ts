@@ -1,9 +1,19 @@
 // Drop → (unzip) → DuckDB → profile → store. Everything stays in this browser tab.
 import { useStore } from "../state/store";
-import { createSample, FULL_TABLE, loadCsvBytes, profileTable, SAMPLE_TABLE, tableFingerprint } from "./duckdb";
+import {
+  createSample,
+  exportCsv,
+  FULL_TABLE,
+  loadCsvBytes,
+  profileTable,
+  SAMPLE_TABLE,
+  tableFingerprint,
+} from "./duckdb";
 import { extractCsvFromZip, FileError, fileKind } from "./zip";
 
 let loadToken = 0;
+/** The CSV exactly as dropped (after unzipping), kept for Python when no sample is active. */
+let originalCsv: Uint8Array | null = null;
 
 function friendly(err: unknown): string {
   if (err instanceof FileError) return err.message;
@@ -32,15 +42,30 @@ export async function ingestFile(file: File): Promise<void> {
     }
     const size = bytes.byteLength;
     store.setBusy("Loading into the table engine…");
+    const keep = bytes.slice(); // DuckDB takes ownership of `bytes`
     const rows = await loadCsvBytes(bytes); // bytes are transferred to the DuckDB worker
     if (token !== loadToken) return;
     store.setBusy("Profiling columns…");
     const profile = await profileTable(FULL_TABLE);
     if (token !== loadToken) return;
+    originalCsv = keep;
     useStore.getState().setLoaded({ name, bytes: size, rows, loadMs: performance.now() - t0 }, profile);
   } catch (err) {
-    if (token === loadToken) useStore.getState().clearFile(friendly(err));
+    if (token === loadToken) {
+      originalCsv = null;
+      useStore.getState().clearFile(friendly(err));
+    }
   }
+}
+
+/**
+ * The CSV text to hand to Python: the seeded sample (exported from DuckDB) when the sample
+ * is on, otherwise the original file. Either way it only moves between this tab's workers.
+ */
+export async function csvTextForPython(): Promise<string> {
+  if (useStore.getState().sampled) return exportCsv(SAMPLE_TABLE);
+  if (!originalCsv) throw new Error("No file is loaded.");
+  return new TextDecoder().decode(originalCsv);
 }
 
 /** Switch the seeded sample on or off and re-profile. */

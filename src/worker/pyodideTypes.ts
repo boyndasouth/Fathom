@@ -7,7 +7,14 @@ export interface PyodideInterface {
   runPythonAsync(code: string, options?: { globals?: unknown }): Promise<unknown>;
   runPython(code: string): unknown;
   globals: { set(name: string, value: unknown): void; get(name: string): unknown };
-  FS: { writeFile(path: string, data: string | Uint8Array): void };
+  FS: { writeFile(path: string, data: string | Uint8Array): void; mkdirTree(path: string): void };
+  /** Import a Python module; its functions can be called from JS. */
+  pyimport(name: string): PyModule;
+}
+
+/** A Python module proxy. Only the functions Fathom calls are typed (see python/fathom/worker_api.py). */
+export interface PyModule {
+  [fn: string]: (...args: unknown[]) => unknown;
 }
 
 export interface PyodideModule {

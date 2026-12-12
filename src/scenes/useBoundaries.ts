@@ -2,7 +2,7 @@
 // Requests start from user actions only (never from an effect) and never while training runs.
 import { useCallback, useMemo, useRef, useState } from "react";
 import { GRID_DEFAULT, GRID_FINE, type BoundaryMode } from "../data/boundary";
-import { useStore } from "../state/store";
+import { pythonBusy, useStore } from "../state/store";
 import { newJobId, runJob } from "../worker/client";
 import { isBoundaryPayload, type BoundaryPayload, type ModelResult, type ProjectPayload, type SearchPayload } from "../worker/protocol";
 
@@ -34,38 +34,41 @@ export const gridFor = (mode: BoundaryMode, fine: boolean) => (mode === "boundar
 /** Boundary state for one PCA cloud. Requests start from user actions only, never during training. */
 export function useBoundaries(pca: ProjectPayload): BoundaryControlsState {
   const search = useStore((s) => s.search);
+  const busy = useStore(pythonBusy);
   const searchPayload: SearchPayload | null = search.kind === "done" ? search.payload : null;
+  // The search run: adding a tuned model changes the payload but not the run (other models are unchanged).
+  const runId = search.kind === "done" ? search.runId : null;
   const models = useMemo(() => (searchPayload ? searchPayload.results.filter((r) => r.status === "done") : []), [searchPayload]);
   const [on, setOnState] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const [mode, setModeState] = useState<BoundaryMode>("boundary");
   const [fine, setFineState] = useState(false);
   const [onlyMistakes, setOnlyMistakes] = useState(false);
-  const [shown, setShown] = useState<{ payload: BoundaryPayload; forSearch: SearchPayload } | null>(null);
+  const [shown, setShown] = useState<{ payload: BoundaryPayload; forRun: number } | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Boundaries already computed for this search, by "modelId:gridSize". A new search empties it.
-  const cache = useRef<{ owner: SearchPayload | null; map: Map<string, BoundaryPayload> }>({ owner: null, map: new Map() });
+  const cache = useRef<{ owner: number | null; map: Map<string, BoundaryPayload> }>({ owner: null, map: new Map() });
   const ticket = useRef(0);
 
   const modelId = models.some((m) => m.modelId === picked) ? picked : (models[0]?.modelId ?? null);
   const blocked =
-    search.kind === "running"
-      ? "Boundaries wait until training finishes (Python is busy)."
+    busy
+      ? "Boundaries wait until training or tuning finishes (Python is busy)."
       : models.length === 0
         ? "Train models first (below), then come back to see how each one splits your data."
         : null;
 
   const load = useCallback(
     async (id: string | null, g: number) => {
-      if (!id || !searchPayload || useStore.getState().search.kind === "running") return;
-      if (cache.current.owner !== searchPayload) cache.current = { owner: searchPayload, map: new Map() };
+      if (!id || runId === null || pythonBusy(useStore.getState())) return;
+      if (cache.current.owner !== runId) cache.current = { owner: runId, map: new Map() };
       const key = `${id}:${g}`;
       const mine = ++ticket.current;
       const hit = cache.current.map.get(key);
       setError(null);
       if (hit) {
-        setShown({ payload: hit, forSearch: searchPayload });
+        setShown({ payload: hit, forRun: runId });
         setLoading(null);
         return;
       }
@@ -78,14 +81,14 @@ export function useBoundaries(pca: ProjectPayload): BoundaryControlsState {
         }
         console.info(`[fathom] boundary ${id} at ${g}³ in ${(payload.ms / 1000).toFixed(2)} s, agreement ${(payload.agreement * 100).toFixed(1)}%`);
         cache.current.map.set(key, payload);
-        if (mine === ticket.current) setShown({ payload, forSearch: searchPayload });
+        if (mine === ticket.current) setShown({ payload, forRun: runId });
       } catch (err) {
         if (mine === ticket.current) setError(err instanceof Error ? err.message : String(err));
       } finally {
         if (mine === ticket.current) setLoading(null);
       }
     },
-    [models, pca.n, pca.projectionCode, searchPayload],
+    [models, pca.n, pca.projectionCode, runId],
   );
 
   const setOn = useCallback(
@@ -119,7 +122,7 @@ export function useBoundaries(pca: ProjectPayload): BoundaryControlsState {
   );
 
   // Only a boundary computed for the current search is shown: retraining hides the old one.
-  const active = on && shown && searchPayload && shown.forSearch === searchPayload ? shown.payload : null;
+  const active = on && shown && runId !== null && shown.forRun === runId ? shown.payload : null;
   return { models, modelId, on, mode, fine, onlyMistakes, active, loading, error, blocked, setOn, pick, setMode, setFine, setOnlyMistakes };
 }
 

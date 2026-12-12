@@ -1,5 +1,6 @@
 // Worker message protocol. Names and shapes come from SPEC.md section 4; do not rename.
 // `ready` carries `sklearnVersion` (M1); `progress` may carry `partial` (M3). Both are in SPEC.md.
+// M6b: `search` may carry `terrain`; its partials have a `kind` ("terrainStart", "trial"), a ModelResult has none.
 
 export type JobId = string;
 
@@ -8,7 +9,8 @@ export type Req =
   | { type: "init" }
   | { type: "loadCsv"; id: JobId; csvText: string; targetColumn: string; seed: number }
   | { type: "preflight"; id: JobId }
-  | { type: "search"; id: JobId; models: ModelFamily[]; cvFolds: number; budgetSeconds: number }
+  /** `terrain` (M6b): tune ONE family on a grid of two hyperparameters; `models` has exactly one entry. */
+  | { type: "search"; id: JobId; models: ModelFamily[]; cvFolds: number; budgetSeconds: number; terrain?: { gridSize: number } }
   | { type: "project"; id: JobId; method: "pca" | "umap"; dims: 3 }
   | { type: "boundary"; id: JobId; modelId: string; gridSize: number }
   | { type: "predictRow"; id: JobId; modelId: string; row: Record<string, unknown> }
@@ -395,6 +397,130 @@ export function isPredictRowPayload(x: unknown): x is PredictRowPayload {
   const gi = x.globalImportance;
   if (gi !== undefined && !(Array.isArray(gi) && gi.every((g) => isRecord(g) && isStr(g.column) && isNum(g.mean) && isNum(g.std)))) return false;
   return isTriple(x.rowPca) && isCellRecord(x.rowValues) && isNum(x.ms) && x.ms >= 0;
+}
+
+// ---- Payloads (M6b): hyperparameter terrain. Python: python/fathom/terrain.py.
+
+export type TuneFamily = Extract<ModelFamily, "tree" | "gboost" | "forest">;
+export const TUNE_FAMILIES: readonly TuneFamily[] = ["tree", "gboost", "forest"];
+export const TERRAIN_GRID = { min: 4, max: 6, default: 6 } as const;
+
+export interface TerrainAxis {
+  name: string;
+  values: number[];
+  log: boolean;
+}
+
+export interface TrialResult {
+  kind: "trial";
+  family: ModelFamily;
+  /** x index, y index. */
+  i: number;
+  j: number;
+  params: Record<string, number>;
+  cvF1: number;
+  cvF1Std: number;
+  trainF1: number;
+  seconds: number;
+}
+
+/** First partial of a terrain run: the axes, so the surface can be laid out before trials arrive. */
+export interface TerrainStart {
+  kind: "terrainStart";
+  family: ModelFamily;
+  x: TerrainAxis;
+  y: TerrainAxis;
+  total: number;
+  rows: number;
+  cvFolds: number;
+}
+
+export interface TerrainPayload {
+  kind: "terrain";
+  family: ModelFamily;
+  x: TerrainAxis;
+  y: TerrainAxis;
+  trials: TrialResult[];
+  skipped: number;
+  rows: number;
+  cvFolds: number;
+  seconds: number;
+  best?: { i: number; j: number };
+  /** modelId "<family>_tuned". */
+  tuned?: ModelResult;
+}
+
+const MODEL_FAMILIES: readonly string[] = ["logreg", "tree", "forest", "gboost", "knn", "svm", "mlp_tfjs"];
+
+function isAxis(x: unknown): x is TerrainAxis {
+  return isRecord(x) && isStr(x.name) && Array.isArray(x.values) && x.values.length >= 1 && x.values.every(isNum) && typeof x.log === "boolean";
+}
+
+/** `nx`, `ny`: axis lengths the indices must fit (when known). */
+export function isTrialResult(x: unknown, nx = Infinity, ny = Infinity): x is TrialResult {
+  return (
+    isRecord(x) &&
+    x.kind === "trial" &&
+    MODEL_FAMILIES.includes(x.family as string) &&
+    isCount(x.i) &&
+    isCount(x.j) &&
+    x.i < nx &&
+    x.j < ny &&
+    isRecord(x.params) &&
+    Object.values(x.params).every(isNum) &&
+    isScore(x.cvF1) &&
+    isNum(x.cvF1Std) &&
+    x.cvF1Std >= 0 &&
+    isScore(x.trainF1) &&
+    isNum(x.seconds) &&
+    x.seconds >= 0
+  );
+}
+
+export function isTerrainStart(x: unknown): x is TerrainStart {
+  return (
+    isRecord(x) &&
+    x.kind === "terrainStart" &&
+    MODEL_FAMILIES.includes(x.family as string) &&
+    isAxis(x.x) &&
+    isAxis(x.y) &&
+    isCount(x.total) &&
+    isCount(x.rows) &&
+    isCount(x.cvFolds)
+  );
+}
+
+export function isTerrainPayload(x: unknown): x is TerrainPayload {
+  if (!isRecord(x) || x.kind !== "terrain" || !MODEL_FAMILIES.includes(x.family as string)) return false;
+  if (!isAxis(x.x) || !isAxis(x.y)) return false;
+  const nx = x.x.values.length;
+  const ny = x.y.values.length;
+  if (!Array.isArray(x.trials) || !x.trials.every((t) => isTrialResult(t, nx, ny))) return false;
+  const cells = new Set(x.trials.map((t: TrialResult) => t.i + nx * t.j));
+  if (cells.size !== x.trials.length) return false; // each setting at most once
+  if (!isCount(x.skipped) || x.skipped + x.trials.length !== nx * ny) return false;
+  if (!isCount(x.rows) || !isCount(x.cvFolds) || !isNum(x.seconds)) return false;
+  if (x.best !== undefined) {
+    const b = x.best;
+    if (!isRecord(b) || !isCount(b.i) || !isCount(b.j) || !cells.has((b.i as number) + nx * (b.j as number))) return false;
+  }
+  if (x.tuned !== undefined && !(isModelResult(x.tuned) && x.tuned.modelId === `${x.family}_tuned`)) return false;
+  return true;
+}
+
+/** What a `progress.partial` is: a finished model (no `kind`), a terrain start, or a trial. */
+export type Partial =
+  | { kind: "model"; model: ModelResult }
+  | { kind: "terrainStart"; start: TerrainStart }
+  | { kind: "trial"; trial: TrialResult }
+  | { kind: "invalid" };
+
+export function classifyPartial(x: unknown): Partial {
+  if (!isRecord(x)) return { kind: "invalid" };
+  if (x.kind === undefined) return isModelResult(x) ? { kind: "model", model: x } : { kind: "invalid" };
+  if (x.kind === "terrainStart") return isTerrainStart(x) ? { kind: "terrainStart", start: x } : { kind: "invalid" };
+  if (x.kind === "trial") return isTrialResult(x) ? { kind: "trial", trial: x } : { kind: "invalid" };
+  return { kind: "invalid" };
 }
 
 /**

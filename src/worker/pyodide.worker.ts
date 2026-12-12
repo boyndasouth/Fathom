@@ -159,10 +159,16 @@ self.onmessage = (e: MessageEvent<Req>) => {
       void runJob(req.id, (a) => a.preflight((stage: string, pct: number) => progress(req.id, stage, pct)));
       return;
     case "search":
-      // Python calls back with (stage, pct, partialJson | None) after each fold and each model.
+      // Python calls back with (stage, pct, partialJson | None) after each fold and each model
+      // (with `terrain`: after each trial). The terrain request goes to Python as JSON, or None.
       void runJob(req.id, (a) =>
-        a.search(JSON.stringify(req.models), req.cvFolds, req.budgetSeconds, (stage: string, pct: number, json?: string | null) =>
-          progress(req.id, stage, pct, typeof json === "string" ? (JSON.parse(json) as unknown) : undefined),
+        a.search(
+          JSON.stringify(req.models),
+          req.cvFolds,
+          req.budgetSeconds,
+          (stage: string, pct: number, json?: string | null) =>
+            progress(req.id, stage, pct, typeof json === "string" ? (JSON.parse(json) as unknown) : undefined),
+          req.terrain ? JSON.stringify(req.terrain) : null,
         ),
       );
       return;

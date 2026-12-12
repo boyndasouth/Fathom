@@ -24,6 +24,8 @@ Pyodide (about 20 MB with packages) and DuckDB-WASM (its `.wasm` files are 35–
 
 ## Deploy (Cloudflare Pages, free plan)
 
+**Live site:** https://fathom.shiwin-dev.workers.dev/ (check that its footer hash matches the latest commit on `main`).
+
 Connect the GitHub repository in Cloudflare Pages and use these settings:
 
 - **Build command:** `npm run build`

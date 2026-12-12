@@ -22,6 +22,7 @@ from .preprocess import plan_preprocessing
 from .project import ProjectError
 from .project import project as run_project
 from .search import SearchError, run_search
+from .terrain import run_terrain
 
 
 class FathomError(Exception):
@@ -74,18 +75,31 @@ def preflight(progress=None) -> str:
     return _json({"findings": findings, "columns": columns, "rows": int(len(df)), "ms": round(ms, 1)})
 
 
-def search(models_json: str, cv_folds: int, budget_seconds: float, progress=None) -> str:
-    """`models_json` is a JSON list of family names. `progress(stage, pct, partial_json_or_None)`."""
+def search(models_json: str, cv_folds: int, budget_seconds: float, progress=None, terrain_json: str | None = None) -> str:
+    """`models_json` is a JSON list of family names. `progress(stage, pct, partial_json_or_None)`.
+
+    With `terrain_json` (a JSON object {"gridSize": n}, M6b) this tunes ONE family on a hyperparameter
+    grid instead: each finished trial is a partial with kind "trial", and the result is a TerrainPayload.
+    """
     if "transformer" not in STATE:
         raise FathomError("Run the pre-flight checks first, then train models.")
     models = json.loads(models_json)
+    terrain = json.loads(terrain_json) if terrain_json else None
 
     def report(stage, pct, partial=None):
         if progress:
             progress(stage, float(pct), None if partial is None else _json(partial))
 
     try:
-        payload = run_search(STATE, models, int(cv_folds), float(budget_seconds), report)
+        if terrain is not None:
+            if not isinstance(terrain, dict):
+                raise FathomError("The terrain request must be an object like {\"gridSize\": 6}.")
+            if not isinstance(models, list) or len(models) != 1:
+                raise FathomError("Tuning works on exactly one model family at a time.")
+            payload = run_terrain(STATE, str(models[0]), terrain.get("gridSize", 6), int(cv_folds),
+                                  float(budget_seconds), report)
+        else:
+            payload = run_search(STATE, models, int(cv_folds), float(budget_seconds), report)
     except SearchError as e:
         raise FathomError(str(e)) from e
     return _json(payload)

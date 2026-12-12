@@ -155,7 +155,7 @@ describe("store: live leaderboard", () => {
   });
 
   it("clears the leaderboard when the checks run again", () => {
-    useStore.getState().setSearch({ kind: "done", payload: payload(), checkCode: "abc" });
+    useStore.getState().setSearch({ kind: "done", payload: payload(), checkCode: "abc", runId: 1 });
     useStore.getState().setPreflight({ kind: "running", stage: "x", pct: 0 });
     expect(useStore.getState().search).toEqual({ kind: "idle" });
   });

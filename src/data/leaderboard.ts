@@ -6,12 +6,12 @@ import { fnv1a } from "./checkCode";
 /** Run order in Python (cheapest first); also the tie-break order. */
 export const FAMILY_ORDER = ["baseline", "logreg", "tree", "gboost", "forest", "knn"] as const;
 
-export const FAMILY_CHOICES: { family: SearchFamily; label: string; defaultOn: boolean; hint: string }[] = [
+export const FAMILY_CHOICES: { family: SearchFamily; label: string; defaultOn: boolean; hint: string; slowNote?: string }[] = [
   { family: "logreg", label: "Logistic regression", defaultOn: true, hint: "Fast; draws straight-line boundaries." },
   { family: "tree", label: "Decision tree", defaultOn: true, hint: "Fast; a flowchart of yes/no questions." },
   { family: "gboost", label: "Gradient boosting", defaultOn: true, hint: "Many small trees, each fixing the last one's mistakes." },
   { family: "forest", label: "Random forest", defaultOn: true, hint: "Many trees that vote; usually the slowest here." },
-  { family: "knn", label: "Nearest neighbours", defaultOn: false, hint: "Looks at the most similar rows; slow to predict on big data." },
+  { family: "knn", label: "Nearest neighbours", defaultOn: false, hint: "Looks at the most similar rows; slow to predict on big data.", slowNote: "Slow in the browser on large data" },
 ];
 
 /** Same number as OVERFIT_GAP in search.py. */

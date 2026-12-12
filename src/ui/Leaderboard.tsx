@@ -119,6 +119,7 @@ function TooGoodBanner({ tooGood }: { tooGood: SearchPayload["tooGood"] }) {
 export default function Leaderboard() {
   const pf = useStore((s) => s.preflight);
   const search = useStore((s) => s.search);
+  const tune = useStore((s) => s.tune);
   const worker = useStore((s) => s.workerStatus);
   const seed = useStore((s) => s.seed);
   const [chosen, setChosen] = useState<Set<SearchFamily>>(
@@ -137,8 +138,10 @@ export default function Leaderboard() {
   if (pf.kind === "error") return null;
 
   const running = search.kind === "running";
+  const tuning = tune.kind === "running";
   let blocked: string | null = null;
   if (worker.kind !== "ready") blocked = "Python isn't ready.";
+  else if (tuning) blocked = "Wait for tuning to finish (Python is busy).";
   else if (chosen.size === 0) blocked = "Pick at least one model.";
 
   const toggle = (f: SearchFamily) =>
@@ -166,6 +169,7 @@ export default function Leaderboard() {
         {FAMILY_CHOICES.map((c) => (
           <label key={c.family} title={c.hint}>
             <input type="checkbox" checked={chosen.has(c.family)} onChange={() => toggle(c.family)} /> {c.label}
+            {c.slowNote && <span className="hint slow-note"> ({c.slowNote})</span>}
           </label>
         ))}
         <div className="search-row">

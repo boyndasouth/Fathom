@@ -163,3 +163,18 @@ table.confusion caption { caption-side: top; text-align: left; padding-bottom: 4
 .signed-bars .bar-neg { right: 50%; background: #E69F00; }
 .signed-bars .bar-value { font-variant-numeric: tabular-nums; text-align: right; }
 .global-importance button.link { margin: 8px 0 0; padding: 0; border: 0; background: transparent; color: inherit; font-weight: 600; cursor: pointer; }
+
+/* M6b: tune panel and terrain */
+.slow-note { font-size: 0.8em; }
+.boundary-slow { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.tune-panel .search-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 8px 0; }
+.terrain { margin-top: 8px; }
+.terrain-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 6px 0; font-size: 0.9rem; }
+.terrain-legend > span:first-child { font-weight: 600; }
+.gap-legend { display: inline-flex; align-items: center; gap: 6px; }
+.gap-swatch { display: inline-block; width: 60px; height: 10px; border-radius: 3px; }
+.terrain-tick { font-size: 0.75rem; opacity: 0.85; }
+.terrain-axis { font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
+.terrain-tooltip { white-space: normal; max-width: 320px; }
+.tune-result { margin-top: 8px; }
+.tune-added { padding: 6px 10px; border-radius: 6px; }

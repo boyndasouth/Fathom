@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { detectTask, guessTarget, type DatasetProfile, type TaskType } from "../data/profile";
-import { mergePartial } from "../data/leaderboard";
-import type { ModelResult, PreflightPayload, SearchPayload } from "../worker/protocol";
+import { mergePartial, rankResults, searchCheckCode } from "../data/leaderboard";
+import type { ModelResult, PreflightPayload, SearchPayload, TerrainPayload, TerrainStart, TrialResult, TuneFamily } from "../worker/protocol";
 import type { StallReason } from "../worker/watchdog";
 
 export type WorkerStatus =
@@ -36,8 +36,26 @@ export type SearchState =
       startedAt: number;
       cvFolds: number;
     }
-  | { kind: "done"; payload: SearchPayload; checkCode: string }
+  /** `runId`: the run's start time. Adding a tuned model changes `payload` but keeps `runId`
+   *  (the other fitted models in Python are unchanged, so boundary and explanation caches stay valid). */
+  | { kind: "done"; payload: SearchPayload; checkCode: string; runId: number }
   | { kind: "error"; message: string; partials: ModelResult[] };
+
+/** M6b: tuning one family on the hyperparameter terrain. `runId`: the search it was started after. */
+export type TuneState =
+  | { kind: "idle" }
+  | {
+      kind: "running";
+      family: TuneFamily;
+      startedAt: number;
+      stage: string;
+      pct: number;
+      start: TerrainStart | null;
+      trials: TrialResult[];
+      runId: number;
+    }
+  | { kind: "done"; payload: TerrainPayload; runId: number; added: boolean }
+  | { kind: "error"; family: TuneFamily; message: string; start: TerrainStart | null; trials: TrialResult[] };
 
 export type DbStatus = { kind: "loading" } | { kind: "ready" } | { kind: "error"; message: string };
 
@@ -68,6 +86,7 @@ interface FathomState {
   error: string | null;
   preflight: PreflightState;
   search: SearchState;
+  tune: TuneState;
 
   setWorkerStatus(s: WorkerStatus): void;
   setDbStatus(s: DbStatus): void;
@@ -83,6 +102,11 @@ interface FathomState {
   setSearch(s: SearchState): void;
   /** Search progress; a `partial` result is merged into the running leaderboard. */
   searchProgress(stage: string, pct: number, partial?: ModelResult): void;
+  setTune(t: TuneState): void;
+  /** A terrain partial: the start message or one finished trial. */
+  tuneProgress(stage: string, pct: number, part?: { start?: TerrainStart; trial?: TrialResult }): void;
+  /** Put the finished tune's model on the leaderboard (same search run only). Returns false if it can't. */
+  addTunedToLeaderboard(): boolean;
   /** A new file failed to load: forget the previous one so the screen never mixes the two. */
   clearFile(error: string): void;
 }
@@ -106,6 +130,7 @@ export const useStore = create<FathomState>()((set, get) => ({
   error: null,
   preflight: { kind: "idle" },
   search: { kind: "idle" },
+  tune: { kind: "idle" },
 
   setWorkerStatus: (workerStatus) => set({ workerStatus }),
   setDbStatus: (dbStatus) => set({ dbStatus }),
@@ -124,6 +149,7 @@ export const useStore = create<FathomState>()((set, get) => ({
       error: null,
       preflight: { kind: "idle" },
       search: { kind: "idle" },
+      tune: { kind: "idle" },
     });
   },
   setProfile: (profile, sampleId) => {
@@ -139,20 +165,46 @@ export const useStore = create<FathomState>()((set, get) => ({
       error: null,
       preflight: { kind: "idle" },
       search: { kind: "idle" },
+      tune: { kind: "idle" },
     });
   },
   clearFile: (error) =>
-    set({ file: null, profile: null, targetColumn: null, taskType: null, sampled: false, sampleId: null, busy: null, error, preflight: { kind: "idle" }, search: { kind: "idle" } }),
+    set({ file: null, profile: null, targetColumn: null, taskType: null, sampled: false, sampleId: null, busy: null, error, preflight: { kind: "idle" }, search: { kind: "idle" }, tune: { kind: "idle" } }),
   setTarget: (name) => {
     const { profile } = get();
     if (!profile) return;
-    set({ targetColumn: name, taskType: taskFor(profile, name), preflight: { kind: "idle" }, search: { kind: "idle" } });
+    set({ targetColumn: name, taskType: taskFor(profile, name), preflight: { kind: "idle" }, search: { kind: "idle" }, tune: { kind: "idle" } });
   },
-  setPreflight: (preflight) => set({ preflight, search: { kind: "idle" } }),
-  setSearch: (search) => set({ search }),
+  setPreflight: (preflight) => set({ preflight, search: { kind: "idle" }, tune: { kind: "idle" } }),
+  // A new search replaces every model in Python, the tuned one included.
+  setSearch: (search) => set(search.kind === "running" ? { search, tune: { kind: "idle" } } : { search }),
+  setTune: (tune) => set({ tune }),
+  tuneProgress: (stage, pct, part) => {
+    const cur = get().tune;
+    if (cur.kind !== "running") return;
+    set({
+      tune: {
+        ...cur,
+        stage,
+        pct,
+        start: part?.start ?? cur.start,
+        trials: part?.trial ? [...cur.trials, part.trial] : cur.trials,
+      },
+    });
+  },
+  addTunedToLeaderboard: () => {
+    const { tune, search } = get();
+    if (tune.kind !== "done" || tune.added || !tune.payload.tuned || search.kind !== "done" || search.runId !== tune.runId) return false;
+    const payload: SearchPayload = { ...search.payload, results: rankResults(mergePartial(search.payload.results, tune.payload.tuned)) };
+    set({ search: { ...search, payload, checkCode: searchCheckCode(payload) }, tune: { ...tune, added: true } });
+    return true;
+  },
   searchProgress: (stage, pct, partial) => {
     const cur = get().search;
     if (cur.kind !== "running") return;
     set({ search: { ...cur, stage, pct, partials: partial ? mergePartial(cur.partials, partial) : cur.partials } });
   },
 }));
+
+/** Python is busy with a model search or a tune: other requests must wait. */
+export const pythonBusy = (s: { search: SearchState; tune: TuneState }): boolean => s.search.kind === "running" || s.tune.kind === "running";

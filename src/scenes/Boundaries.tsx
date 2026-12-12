@@ -233,6 +233,25 @@ export function MistakeHalos({ positions, wrong, radius }: { positions: Float32A
 
 // ---------------------------------------------------------------- DOM: controls and notes
 
+/** After SLOW_AFTER_MS, a progress line with the elapsed time (Python sends no progress for a boundary). */
+const SLOW_AFTER_MS = 2000;
+function SlowProgress({ label }: { label: string }) {
+  const [t0] = useState(() => performance.now());
+  const [now, setNow] = useState(t0);
+  useEffect(() => {
+    const id = setInterval(() => setNow(performance.now()), 250);
+    return () => clearInterval(id);
+  }, []);
+  const ms = now - t0;
+  if (ms < SLOW_AFTER_MS) return null;
+  return (
+    <p className="boundary-slow" role="status">
+      <progress /> Still working: {(ms / 1000).toFixed(0)} s.{" "}
+      {/nearest/i.test(label) ? "Nearest neighbours is slow in the browser on large data (about 20 s on 20,000 rows)." : "Large data takes longer."}
+    </p>
+  );
+}
+
 const fmt = (n: number) => n.toLocaleString("en-US");
 
 export function BoundaryControls({ b, unavailable, wrongCount, points }: {
@@ -324,6 +343,7 @@ export function BoundaryControls({ b, unavailable, wrongCount, points }: {
           Asking {b.loading} about {fmt(g ** 3)} grid points…
         </p>
       )}
+      {b.loading && <SlowProgress key={b.loading + g} label={b.loading} />}
       {b.error && <p className="error">Couldn't draw the boundary: {b.error}</p>}
     </div>
   );

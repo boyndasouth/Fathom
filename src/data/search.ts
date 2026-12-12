@@ -1,5 +1,5 @@
 // "Train models": ask the Python worker to run the model search on the data the checks loaded.
-import { useStore } from "../state/store";
+import { pythonBusy, useStore } from "../state/store";
 import { newJobId, runSearchJob } from "../worker/client";
 import { isSearchPayload, type SearchFamily } from "../worker/protocol";
 import { devSearchBudget } from "./devFlags";
@@ -20,6 +20,7 @@ export async function runSearch(models: SearchFamily[], cvFolds: number, budgetS
     console.info(`[fathom] dev override: search budget ${forced} s instead of ${budgetSeconds} s (?searchBudget)`);
     budgetSeconds = forced;
   }
+  if (pythonBusy(useStore.getState())) return;
   setSearch({ kind: "running", stage: "Starting", pct: 0, partials: [], startedAt, cvFolds });
   try {
     const payload = await runSearchJob(
@@ -27,7 +28,7 @@ export async function runSearch(models: SearchFamily[], cvFolds: number, budgetS
       isCurrent,
     );
     if (!isSearchPayload(payload)) throw new Error("Python sent back an unexpected answer from the model search.");
-    if (isCurrent()) setSearch({ kind: "done", payload, checkCode: searchCheckCode(payload) });
+    if (isCurrent()) setSearch({ kind: "done", payload, checkCode: searchCheckCode(payload), runId: startedAt });
   } catch (err) {
     const s = useStore.getState().search;
     if (isCurrent() && s.kind === "running") {

@@ -3,7 +3,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { UMAP_MAX_POINTS } from "../data/cloud";
 import type { CloudView, UmapState } from "../scenes/DataCloud";
-import { useStore, type PreflightState } from "../state/store";
+import { pythonBusy, useStore, type PreflightState } from "../state/store";
 import { newJobId, runJob } from "../worker/client";
 import { isProjectPayload, type ProjectMethod, type ProjectPayload } from "../worker/protocol";
 import { runUmap, type UmapRun } from "../worker/umapClient";
@@ -16,7 +16,7 @@ type PcaState =
   | { kind: "done"; payload: ProjectPayload }
   | { kind: "error"; message: string };
 
-const TRAINING_NOTE = "Training is running, so the UMAP layout waits until it finishes (both would compete for your processor).";
+const TRAINING_NOTE = "Training or tuning is running, so the UMAP layout waits until it finishes (both would compete for your processor).";
 
 async function fetchProjection(method: ProjectMethod): Promise<ProjectPayload> {
   const payload = await runJob({ type: "project", id: newJobId(`project-${method}`), method, dims: 3 });
@@ -27,7 +27,7 @@ async function fetchProjection(method: ProjectMethod): Promise<ProjectPayload> {
 function Explorer() {
   const seed = useStore((s) => s.seed);
   const worker = useStore((s) => s.workerStatus);
-  const training = useStore((s) => s.search.kind === "running");
+  const training = useStore(pythonBusy);
   const [pca, setPca] = useState<PcaState>({ kind: "idle" });
   const [umap, setUmap] = useState<UmapState>({ kind: "idle" });
   const [view, setView] = useState<CloudView>("pca");
@@ -56,7 +56,7 @@ function Explorer() {
   const umapStarted = useRef(false);
   const startUmap = useCallback(
     async (base: ProjectPayload) => {
-      if (umapStarted.current || useStore.getState().search.kind === "running") return;
+      if (umapStarted.current || pythonBusy(useStore.getState())) return;
       umapStarted.current = true;
       setUmap({ kind: "running", stage: "Preparing the features", pct: 0 });
       try {
@@ -95,14 +95,14 @@ function Explorer() {
     if (view !== "umap" || pca.kind !== "done") return;
     const base = pca.payload;
     return useStore.subscribe((s) => {
-      if (s.search.kind !== "running") void startUmap(base);
+      if (!pythonBusy(s)) void startUmap(base);
     });
   }, [view, pca, startUmap]);
 
   if (pca.kind === "idle" || pca.kind === "error") {
     let blocked: string | null = null;
     if (worker.kind !== "ready") blocked = "Python isn't ready.";
-    else if (training) blocked = "Wait for training to finish (Python is busy).";
+    else if (training) blocked = "Wait for training or tuning to finish (Python is busy).";
     return (
       <>
         <button type="button" disabled={blocked !== null} onClick={() => void open()}>

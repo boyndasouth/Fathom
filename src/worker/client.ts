@@ -1,7 +1,7 @@
 // Owns the Python worker: start, stall watchdog, "Try again", and request/response jobs.
 import { PY_LOAD_IDLE_MS, PY_LOAD_TOTAL_MS } from "../data/limits";
 import { useStore } from "../state/store";
-import { isEvt, isModelResult, type JobId, type Req } from "./protocol";
+import { classifyPartial, isEvt, type JobId, type Req } from "./protocol";
 import { createWatchdog, type Watchdog } from "./watchdog";
 
 type JobReq = Exclude<Req, { type: "init" }>;
@@ -130,8 +130,25 @@ export function runSearchJob(
   return runJob(req, (stage, pct, partial) => {
     if (!isCurrent()) return;
     const store = useStore.getState();
-    if (partial === undefined) store.searchProgress(stage, pct);
-    else if (isModelResult(partial)) store.searchProgress(stage, pct, partial);
-    else console.warn("Ignoring a malformed model result from the worker", partial);
+    if (partial === undefined) return store.searchProgress(stage, pct);
+    const p = classifyPartial(partial);
+    if (p.kind === "model") store.searchProgress(stage, pct, p.model);
+    else console.warn("Ignoring an unexpected partial during the model search", partial);
+  });
+}
+
+/**
+ * Run a terrain (tune) search. The start message and each finished trial go straight into the
+ * store's live terrain; the promise resolves with the final TerrainPayload (unchecked).
+ */
+export function runTerrainJob(req: Extract<JobReq, { type: "search" }>, isCurrent: () => boolean): Promise<unknown> {
+  return runJob(req, (stage, pct, partial) => {
+    if (!isCurrent()) return;
+    const store = useStore.getState();
+    if (partial === undefined) return store.tuneProgress(stage, pct);
+    const p = classifyPartial(partial);
+    if (p.kind === "terrainStart") store.tuneProgress(stage, pct, { start: p.start });
+    else if (p.kind === "trial") store.tuneProgress(stage, pct, { trial: p.trial });
+    else console.warn("Ignoring an unexpected partial during tuning", partial);
   });
 }

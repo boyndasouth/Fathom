@@ -163,3 +163,26 @@ The first call builds the nearest-neighbour index over the training split (40,00
 **Fixed during the check:** the explorer's `open` callback was a new function on every render, so the 3D picker re-registered its pointer listeners whenever the hover tooltip changed; a re-registration between pointer-down and pointer-up would drop the click. It is now stable (`useCallback`).
 
 **Housekeeping:** the leftover dev server on port 5277 (PID 39836, this repo's Vite) was stopped. Free space on C: was 0.1 GB at the start; with the builder's approval, seven stale `fathom-edge-*` browser profiles in `%TEMP%` (from the M4/M5 checks) were deleted and the npm cache was cleared, giving about 9–10 GB. Parts of those seven profiles could not be deleted because seven old headless Edge processes from the earlier checks still hold them open. All of this milestone's temporary files (`.tmp/`) were deleted.
+
+## M6b measurements: hyperparameter terrain (seed 42)
+
+Same laptop, headless Edge on the Iris Xe, dev server, default 90 s budget, 6 × 6 grid, 3-fold CV. Times are Python's own (`seconds` in the TerrainPayload), including the refit of the best settings.
+
+| Data (terrain rows) | Family | Settings tried | Time | Tuned holdout F1 | Default holdout F1 |
+|---|---|---|---|---|---|
+| Titanic (720) | Decision tree | 36 of 36 | 4.1 s | 0.716 | 0.669 |
+| Titanic (720) | Gradient boosting | 36 of 36 | 18.8 s | 0.760 | 0.681 |
+| Titanic (720) | Random forest | 36 of 36 | 21.7 s | 0.760 | 0.732 |
+| 50k sample (5,000) | Decision tree | 36 of 36 | 13.8 s | 0.656 | 0.648 |
+| 50k sample (5,000) | Gradient boosting | 36 of 36 | 56.1 s | 0.705 | 0.703 |
+| 50k sample (5,000) | Random forest | 36 of 36 | 67.8 s | 0.689 | 0.697 |
+
+The tuned random forest on the 50k sample is slightly worse on held-out rows than the default one: the terrain fixes 30 trees (the default model has 50) and picks its settings on 5,000 rows. That is an honest result, and the leaderboard shows both.
+
+**Live and responsive:** trials arrived one by one (tree on the 50k sample: 2 after 1.1 s, 26 after 9.9 s, 36 after 13.8 s; gradient boosting about one every 1.5 s). While tuning, a page round-trip from the test script took at most 110 ms (Python runs in the worker). Orbiting the finished terrain: 58–61 fps (50k sample), 60 fps (Titanic); 0 when idle.
+
+**Same CSV, same seed:** two tree tunes on Titanic gave the same terrain check code (`61511b7a`).
+
+**Budget skip:** with the dev override `?searchBudget=8`, gradient boosting on Titanic tried 14 settings and showed "22 settings not tried (time budget)"; only quads with four finished corners were drawn.
+
+**Tuned model in the other scenes:** "Decision tree (tuned)" was added to the leaderboard, appeared in the 3D view's Model menu, drew its boundary (0.03 s Titanic, 0.18 s on the 50k sample), and clicking a glowing point explained it (first call 0.9 s Titanic, 2.0 s on the 50k sample).

@@ -1,9 +1,9 @@
 // M6a error explorer state: which row and model are explained, and the predictRow requests.
 // Requests start from user actions only (never from an effect) and never while training runs.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useStore } from "../state/store";
+import { pythonBusy, useStore } from "../state/store";
 import { newJobId, runJob } from "../worker/client";
-import { isPredictRowPayload, type CellValue, type PredictRowPayload, type SearchPayload } from "../worker/protocol";
+import { isPredictRowPayload, type CellValue, type PredictRowPayload } from "../worker/protocol";
 
 export interface ExplainTarget {
   modelId: string;
@@ -30,11 +30,12 @@ export interface ErrorExplorerState {
 
 /** Explanations for one search. Requests start from user actions only, never while training runs. */
 export function useErrorExplorer(): ErrorExplorerState {
-  const search = useStore((s) => s.search);
-  const searchPayload: SearchPayload | null = search.kind === "done" ? search.payload : null;
-  const [shown, setShown] = useState<{ st: ExplainState; forSearch: SearchPayload | null }>({ st: { kind: "closed" }, forSearch: null });
+  const busy = useStore(pythonBusy);
+  // The search run: adding a tuned model keeps it (the other models in Python are unchanged).
+  const runId = useStore((s) => (s.search.kind === "done" ? s.search.runId : null));
+  const [shown, setShown] = useState<{ st: ExplainState; forRun: number | null }>({ st: { kind: "closed" }, forRun: null });
   // Explanations already computed for this search, by "modelId:rowId". A new search empties it.
-  const cache = useRef<{ owner: SearchPayload | null; map: Map<string, PredictRowPayload> }>({ owner: null, map: new Map() });
+  const cache = useRef<{ owner: number | null; map: Map<string, PredictRowPayload> }>({ owner: null, map: new Map() });
   const ticket = useRef(0);
   const alive = useRef(true);
   useEffect(() => {
@@ -44,20 +45,20 @@ export function useErrorExplorer(): ErrorExplorerState {
     };
   }, []);
 
-  const blocked = search.kind === "running" ? "The error explorer waits until training finishes (Python is busy)." : !searchPayload ? "Train models first." : null;
+  const blocked = busy ? "The error explorer waits until training or tuning finishes (Python is busy)." : runId === null ? "Train models first." : null;
 
   const open = useCallback(
     async (target: ExplainTarget, values?: Record<string, CellValue>) => {
-      if (!searchPayload || useStore.getState().search.kind === "running") return;
-      if (cache.current.owner !== searchPayload) cache.current = { owner: searchPayload, map: new Map() };
+      if (runId === null || pythonBusy(useStore.getState())) return;
+      if (cache.current.owner !== runId) cache.current = { owner: runId, map: new Map() };
       const key = `${target.modelId}:${target.rowId}`;
       const mine = ++ticket.current;
       const hit = cache.current.map.get(key);
       if (hit) {
-        setShown({ st: { kind: "done", target, payload: hit }, forSearch: searchPayload });
+        setShown({ st: { kind: "done", target, payload: hit }, forRun: runId });
         return;
       }
-      setShown({ st: { kind: "loading", target }, forSearch: searchPayload });
+      setShown({ st: { kind: "loading", target }, forRun: runId });
       const t0 = performance.now();
       try {
         const payload = await runJob({
@@ -72,21 +73,21 @@ export function useErrorExplorer(): ErrorExplorerState {
           `[fathom] explain row ${target.rowId} with ${target.modelId}: Python ${(payload.ms / 1000).toFixed(2)} s, round trip ${((performance.now() - t0) / 1000).toFixed(2)} s`,
         );
         cache.current.map.set(key, payload);
-        if (alive.current && mine === ticket.current) setShown({ st: { kind: "done", target, payload }, forSearch: searchPayload });
+        if (alive.current && mine === ticket.current) setShown({ st: { kind: "done", target, payload }, forRun: runId });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        if (alive.current && mine === ticket.current) setShown({ st: { kind: "error", target, message }, forSearch: searchPayload });
+        if (alive.current && mine === ticket.current) setShown({ st: { kind: "error", target, message }, forRun: runId });
       }
     },
-    [searchPayload],
+    [runId],
   );
   const close = useCallback(() => {
     ticket.current++;
-    setShown({ st: { kind: "closed" }, forSearch: null });
+    setShown({ st: { kind: "closed" }, forRun: null });
   }, []);
 
-  // Only an explanation for the current search is shown: retraining closes the old one.
-  const state: ExplainState = shown.forSearch && shown.forSearch === searchPayload ? shown.st : { kind: "closed" };
+  // Only an explanation for the current search run is shown: retraining closes the old one.
+  const state: ExplainState = shown.forRun !== null && shown.forRun === runId ? shown.st : { kind: "closed" };
   // Stable identity: the 3D picker re-registers its pointer listeners whenever its callback changes,
   // and a re-registration between pointer-down and pointer-up would drop that click.
   const openStable = useCallback((t: ExplainTarget, v?: Record<string, CellValue>) => void open(t, v), [open]);

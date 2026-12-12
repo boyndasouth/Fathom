@@ -66,7 +66,8 @@ type Req =
   | { type: "init" }
   | { type: "loadCsv"; id: JobId; csvText: string; targetColumn: string; seed: number }
   | { type: "preflight"; id: JobId }
-  | { type: "search"; id: JobId; models: ModelFamily[]; cvFolds: number; budgetSeconds: number }
+  | { type: "search"; id: JobId; models: ModelFamily[]; cvFolds: number; budgetSeconds: number;
+      terrain?: { gridSize: number } } // M6b: tune ONE family on a 4–6 grid; partials have kind "terrainStart" | "trial"
   | { type: "project"; id: JobId; method: "pca" | "umap"; dims: 3 }
   | { type: "boundary"; id: JobId; modelId: string; gridSize: number }
   | { type: "predictRow"; id: JobId; modelId: string; row: Record<string, unknown> }
@@ -103,6 +104,7 @@ fathom/
       project.py
       boundary.py
       explain.py        # error explorer: explain_row, error_summary (M6a)
+      terrain.py        # hyperparameter terrain: TERRAINS, run_terrain (M6b)
       export.py
       worker_api.py     # keeps data, target, seed, holdout split, preprocessor, fitted models between calls
     tests/              # pytest, runnable on desktop Python
@@ -118,13 +120,15 @@ fathom/
       cloud.ts          # pure helpers for the data cloud (normalise, palette, picking)
       boundary.ts       # pure helpers for boundaries (boundary cells, easing, layout) (M5)
       errors.ts         # pure helpers for the error explorer (mistakes list, neighbour positions) (M6a)
+      terrain.ts        # pure helpers for the terrain (finished quads, height rescale, colours) (M6b)
+      tune.ts           # runs a tune (M6b)
     state/
       store.ts
     scenes/
       DataCloud.tsx
       Boundaries.tsx
       useBoundaries.ts  # boundary state and requests for Boundaries.tsx (M5)
-      Terrain.tsx
+      Terrain.tsx       # hyperparameter terrain (M6b)
       ErrorExplorer.tsx # 3D links to similar rows (M6a)
       useErrorExplorer.ts # explorer state and predictRow requests (M6a)
       PipelineFlow.tsx  # optional
@@ -135,6 +139,7 @@ fathom/
       ExplorePanel.tsx  # "Explore your data": fetches projections, hosts DataCloud
       Leaderboard.tsx
       ErrorPanel.tsx    # error explorer panel under the 3D view (M6a)
+      TunePanel.tsx     # "Tune a model": family, budget, terrain, add tuned model (M6b)
       ExportPanel.tsx
       Tour.tsx
     App.tsx

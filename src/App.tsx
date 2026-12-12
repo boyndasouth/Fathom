@@ -5,6 +5,7 @@ import ColumnTable from "./ui/ColumnTable";
 import Dropzone from "./ui/Dropzone";
 import ExplorePanel from "./ui/ExplorePanel";
 import Leaderboard from "./ui/Leaderboard";
+import TunePanel from "./ui/TunePanel";
 import PreflightPanel from "./ui/PreflightPanel";
 import SizeWarning from "./ui/SizeWarning";
 import TargetPicker from "./ui/TargetPicker";
@@ -92,6 +93,7 @@ export default function App() {
       <PreflightPanel />
       <ExplorePanel />
       <Leaderboard />
+      <TunePanel />
       <ColumnTable />
       <footer className="build-stamp">Build {__BUILD_COMMIT__}</footer>
     </main>

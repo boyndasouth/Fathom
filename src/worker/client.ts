@@ -1,7 +1,7 @@
 // Owns the Python worker: start, stall watchdog, "Try again", and request/response jobs.
 import { PY_LOAD_IDLE_MS, PY_LOAD_TOTAL_MS } from "../data/limits";
 import { useStore } from "../state/store";
-import { isEvt, type JobId, type Req } from "./protocol";
+import { isEvt, isModelResult, type JobId, type Req } from "./protocol";
 import { createWatchdog, type Watchdog } from "./watchdog";
 
 type JobReq = Exclude<Req, { type: "init" }>;
@@ -9,8 +9,11 @@ type JobReq = Exclude<Req, { type: "init" }>;
 interface PendingJob {
   resolve(payload: unknown): void;
   reject(err: Error): void;
-  onProgress?: (stage: string, pct: number) => void;
+  onProgress?: ProgressHandler;
 }
+
+/** `partial` is set during `search`: one finished model (unchecked; validate before use). */
+export type ProgressHandler = (stage: string, pct: number, partial?: unknown) => void;
 
 let worker: Worker | null = null;
 let watchdog: Watchdog | null = null;
@@ -82,7 +85,7 @@ export function startPython(): void {
     }
     const job = jobs.get(evt.id);
     if (!job) return;
-    if (evt.type === "progress") job.onProgress?.(evt.stage, evt.pct);
+    if (evt.type === "progress") job.onProgress?.(evt.stage, evt.pct, evt.partial);
     else if (evt.type === "result") {
       jobs.delete(evt.id);
       job.resolve(evt.payload);
@@ -106,11 +109,29 @@ export function newJobId(kind: string): JobId {
 }
 
 /** Send a request and resolve with its `result` payload (unchecked: validate it at the call site). */
-export function runJob(req: JobReq, onProgress?: (stage: string, pct: number) => void): Promise<unknown> {
+export function runJob(req: JobReq, onProgress?: ProgressHandler): Promise<unknown> {
   const w = worker;
   if (!w) return Promise.reject(new Error("Python isn't running. Reload the page or press Try again."));
   return new Promise((resolve, reject) => {
     jobs.set(req.id, { resolve, reject, onProgress });
     w.postMessage(req);
+  });
+}
+
+/**
+ * Run a model search. Each finished model arrives as a `progress.partial` and goes straight
+ * into the store's live leaderboard; the promise resolves with the final SearchPayload (unchecked).
+ * `isCurrent` lets the caller drop events from a search the user has since replaced.
+ */
+export function runSearchJob(
+  req: Extract<JobReq, { type: "search" }>,
+  isCurrent: () => boolean,
+): Promise<unknown> {
+  return runJob(req, (stage, pct, partial) => {
+    if (!isCurrent()) return;
+    const store = useStore.getState();
+    if (partial === undefined) store.searchProgress(stage, pct);
+    else if (isModelResult(partial)) store.searchProgress(stage, pct, partial);
+    else console.warn("Ignoring a malformed model result from the worker", partial);
   });
 }

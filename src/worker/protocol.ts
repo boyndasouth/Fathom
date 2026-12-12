@@ -1,5 +1,5 @@
 // Worker message protocol. Names and shapes come from SPEC.md section 4; do not rename.
-// M1 change: `ready` also carries `sklearnVersion` (SPEC.md needs the same update).
+// `ready` carries `sklearnVersion` (M1); `progress` may carry `partial` (M3). Both are in SPEC.md.
 
 export type JobId = string;
 
@@ -17,7 +17,8 @@ export type Req =
 // Events (worker -> main)
 export type Evt =
   | { type: "ready"; pyodideVersion: string; sklearnVersion: string }
-  | { type: "progress"; id: JobId; stage: string; pct: number }
+  /** `partial`: during `search`, one finished ModelResult. */
+  | { type: "progress"; id: JobId; stage: string; pct: number; partial?: unknown }
   | { type: "result"; id: JobId; payload: unknown }
   | { type: "error"; id: JobId; message: string };
 
@@ -113,6 +114,93 @@ export function isPreflightPayload(x: unknown): x is PreflightPayload {
 
 export function isLoadCsvResult(x: unknown): x is LoadCsvResult {
   return isRecord(x) && isCount(x.rows) && isCount(x.columns) && isCount(x.droppedMissingTarget);
+}
+
+// ---- Payloads (M3): model search. Python (python/fathom/search.py) returns the same keys.
+
+/** Families the search runs. `svm` and `mlp_tfjs` are in ModelFamily but not offered. */
+export type SearchFamily = Extract<ModelFamily, "logreg" | "tree" | "gboost" | "forest" | "knn">;
+
+export interface Scores {
+  accuracy: number;
+  f1: number;
+  rocAuc: number | null;
+}
+
+export interface ModelResult {
+  modelId: string;
+  family: ModelFamily | "baseline";
+  label: string;
+  params: Record<string, string | number | boolean | null>;
+  status: "done" | "skipped_budget" | "failed";
+  note?: string;
+  cv?: Scores;
+  cvF1Std?: number;
+  trainF1?: number;
+  overfitGap?: number;
+  holdout?: Scores;
+  fitSeconds?: number;
+}
+
+export interface SearchPayload {
+  results: ModelResult[];
+  rankedBy: "f1_macro";
+  cvFolds: number;
+  searchRows: number;
+  holdoutRows: number;
+  seconds: number;
+  tooGood: { flagged: boolean; reason: string; relatedFinding?: string };
+}
+
+const FAMILIES: readonly string[] = ["baseline", "logreg", "tree", "forest", "gboost", "knn", "svm", "mlp_tfjs"];
+const STATUSES: readonly string[] = ["done", "skipped_budget", "failed"];
+const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+const isScore = (x: unknown): x is number => isNum(x) && x >= 0 && x <= 1;
+const optional = (x: unknown, check: (v: unknown) => boolean) => x === undefined || check(x);
+
+function isScores(x: unknown): x is Scores {
+  return isRecord(x) && isScore(x.accuracy) && isScore(x.f1) && (x.rocAuc === null || isScore(x.rocAuc));
+}
+
+export function isModelResult(x: unknown): x is ModelResult {
+  if (!isRecord(x)) return false;
+  const paramsOk =
+    isRecord(x.params) &&
+    Object.values(x.params).every((v) => v === null || isStr(v) || typeof v === "boolean" || isNum(v));
+  const base =
+    isStr(x.modelId) &&
+    FAMILIES.includes(x.family as string) &&
+    isStr(x.label) &&
+    paramsOk &&
+    STATUSES.includes(x.status as string) &&
+    optional(x.note, isStr) &&
+    optional(x.cv, isScores) &&
+    optional(x.holdout, isScores) &&
+    optional(x.cvF1Std, isNum) &&
+    optional(x.trainF1, isScore) &&
+    optional(x.overfitGap, isNum) &&
+    optional(x.fitSeconds, (v) => isNum(v) && v >= 0);
+  // A finished model always has its scores; a skipped or failed one always says why.
+  if (!base) return false;
+  return x.status === "done" ? isScores(x.cv) && isScores(x.holdout) && isNum(x.overfitGap) : isStr(x.note);
+}
+
+export function isSearchPayload(x: unknown): x is SearchPayload {
+  return (
+    isRecord(x) &&
+    Array.isArray(x.results) &&
+    x.results.every(isModelResult) &&
+    x.rankedBy === "f1_macro" &&
+    isCount(x.cvFolds) &&
+    x.cvFolds >= 2 &&
+    isCount(x.searchRows) &&
+    isCount(x.holdoutRows) &&
+    isNum(x.seconds) &&
+    isRecord(x.tooGood) &&
+    typeof x.tooGood.flagged === "boolean" &&
+    isStr(x.tooGood.reason) &&
+    optional(x.tooGood.relatedFinding, isStr)
+  );
 }
 
 /**

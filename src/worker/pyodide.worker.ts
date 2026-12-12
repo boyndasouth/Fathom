@@ -1,6 +1,6 @@
 // Production Pyodide worker: loads Python, writes Fathom's own .py modules into the
-// Pyodide filesystem, and answers `loadCsv` and `preflight`. Later requests (search, ...)
-// reply with an `error` until their milestone lands.
+// Pyodide filesystem, and answers `loadCsv`, `preflight` and `search`. Later requests
+// (project, ...) reply with an `error` until their milestone lands.
 import { shortPythonError, type Evt, type JobId, type Req } from "./protocol";
 import { PYODIDE_INDEX_URL } from "./pyodideVersion";
 import { importPyodide, type PyModule, type PyodideInterface } from "./pyodideTypes";
@@ -25,8 +25,10 @@ function post(evt: Evt): void {
   self.postMessage(evt);
 }
 
-function progress(id: JobId, stage: string, pct: number): void {
-  post({ type: "progress", id, stage, pct: Math.max(0, Math.min(100, pct)) });
+function progress(id: JobId, stage: string, pct: number, partial?: unknown): void {
+  const evt: Evt = { type: "progress", id, stage, pct: Math.max(0, Math.min(100, pct)) };
+  if (partial !== undefined) evt.partial = partial;
+  post(evt);
 }
 
 function writePythonSources(py: PyodideInterface): void {
@@ -92,6 +94,14 @@ self.onmessage = (e: MessageEvent<Req>) => {
       return;
     case "preflight":
       void runJob(req.id, (a) => a.preflight((stage: string, pct: number) => progress(req.id, stage, pct)));
+      return;
+    case "search":
+      // Python calls back with (stage, pct, partialJson | None) after each fold and each model.
+      void runJob(req.id, (a) =>
+        a.search(JSON.stringify(req.models), req.cvFolds, req.budgetSeconds, (stage: string, pct: number, json?: string | null) =>
+          progress(req.id, stage, pct, typeof json === "string" ? (JSON.parse(json) as unknown) : undefined),
+        ),
+      );
       return;
     default:
       post({ type: "error", id: req.id, message: `"${req.type}" is not implemented yet.` });

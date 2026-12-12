@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { detectTask, guessTarget, type DatasetProfile, type TaskType } from "../data/profile";
-import type { PreflightPayload } from "../worker/protocol";
+import { mergePartial } from "../data/leaderboard";
+import type { ModelResult, PreflightPayload, SearchPayload } from "../worker/protocol";
 import type { StallReason } from "../worker/watchdog";
 
 export type WorkerStatus =
@@ -22,6 +23,21 @@ export type PreflightState =
       sampled: boolean;
     }
   | { kind: "error"; message: string };
+
+export type SearchState =
+  | { kind: "idle" }
+  | {
+      kind: "running";
+      stage: string;
+      pct: number;
+      /** Finished models so far, in arrival order (the table ranks them). */
+      partials: ModelResult[];
+      /** performance.now() when the search started, for the elapsed timer. */
+      startedAt: number;
+      cvFolds: number;
+    }
+  | { kind: "done"; payload: SearchPayload; checkCode: string }
+  | { kind: "error"; message: string; partials: ModelResult[] };
 
 export type DbStatus = { kind: "loading" } | { kind: "ready" } | { kind: "error"; message: string };
 
@@ -51,6 +67,7 @@ interface FathomState {
   busy: string | null;
   error: string | null;
   preflight: PreflightState;
+  search: SearchState;
 
   setWorkerStatus(s: WorkerStatus): void;
   setDbStatus(s: DbStatus): void;
@@ -61,7 +78,11 @@ interface FathomState {
   /** Same file, new profile (sample on/off): keeps the chosen target if it still exists. */
   setProfile(profile: DatasetProfile, sampleId: string | null): void;
   setTarget(name: string): void;
+  /** Also clears any leaderboard: new checks mean new data in Python. */
   setPreflight(p: PreflightState): void;
+  setSearch(s: SearchState): void;
+  /** Search progress; a `partial` result is merged into the running leaderboard. */
+  searchProgress(stage: string, pct: number, partial?: ModelResult): void;
   /** A new file failed to load: forget the previous one so the screen never mixes the two. */
   clearFile(error: string): void;
 }
@@ -84,6 +105,7 @@ export const useStore = create<FathomState>()((set, get) => ({
   busy: null,
   error: null,
   preflight: { kind: "idle" },
+  search: { kind: "idle" },
 
   setWorkerStatus: (workerStatus) => set({ workerStatus }),
   setDbStatus: (dbStatus) => set({ dbStatus }),
@@ -101,6 +123,7 @@ export const useStore = create<FathomState>()((set, get) => ({
       busy: null,
       error: null,
       preflight: { kind: "idle" },
+      search: { kind: "idle" },
     });
   },
   setProfile: (profile, sampleId) => {
@@ -115,14 +138,21 @@ export const useStore = create<FathomState>()((set, get) => ({
       busy: null,
       error: null,
       preflight: { kind: "idle" },
+      search: { kind: "idle" },
     });
   },
   clearFile: (error) =>
-    set({ file: null, profile: null, targetColumn: null, taskType: null, sampled: false, sampleId: null, busy: null, error, preflight: { kind: "idle" } }),
+    set({ file: null, profile: null, targetColumn: null, taskType: null, sampled: false, sampleId: null, busy: null, error, preflight: { kind: "idle" }, search: { kind: "idle" } }),
   setTarget: (name) => {
     const { profile } = get();
     if (!profile) return;
-    set({ targetColumn: name, taskType: taskFor(profile, name), preflight: { kind: "idle" } });
+    set({ targetColumn: name, taskType: taskFor(profile, name), preflight: { kind: "idle" }, search: { kind: "idle" } });
   },
-  setPreflight: (preflight) => set({ preflight }),
+  setPreflight: (preflight) => set({ preflight, search: { kind: "idle" } }),
+  setSearch: (search) => set({ search }),
+  searchProgress: (stage, pct, partial) => {
+    const cur = get().search;
+    if (cur.kind !== "running") return;
+    set({ search: { ...cur, stage, pct, partials: partial ? mergePartial(cur.partials, partial) : cur.partials } });
+  },
 }));

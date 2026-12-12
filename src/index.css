@@ -66,3 +66,22 @@ tr.is-target { background: rgba(59, 130, 246, 0.1); }
 .column-plan { margin: 16px 0 8px; }
 .column-plan summary { cursor: pointer; font-weight: 600; }
 tr.dropped td, tr.dropped th { opacity: 0.6; }
+
+/* M3: model search and leaderboard */
+.leaderboard-panel { margin: 24px 0; }
+.leaderboard-panel > button { margin: 8px 8px 8px 0; }
+.search-options { border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 8px; padding: 8px 14px; margin: 8px 0; }
+.search-options label { display: inline-block; margin: 4px 16px 4px 0; }
+.search-options select { font: inherit; padding: 2px 6px; }
+.search-options input[type="range"] { vertical-align: middle; width: 180px; }
+.search-row { margin-top: 4px; }
+.search-options .hint { margin: 4px 0 0; }
+.elapsed { font-family: ui-monospace, Consolas, monospace; opacity: 0.8; }
+.ranked-by { margin: 12px 0 4px; font-weight: 600; }
+table.leaderboard th[scope="row"] { font-weight: 600; }
+table.leaderboard .std { opacity: 0.6; font-size: 0.85em; }
+tr.model-baseline td, tr.model-baseline th { opacity: 0.75; }
+tr.model-skipped_budget td, tr.model-skipped_budget th, tr.model-failed td, tr.model-failed th { opacity: 0.7; }
+.model-note { font-style: italic; }
+.badge-warn { background: #d69e2e; color: #1d2430; white-space: normal; display: inline-block; }
+.too-good { margin: 12px 0; }

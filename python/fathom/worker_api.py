@@ -1,7 +1,7 @@
 """The functions the Pyodide worker calls. Each returns a JSON string.
 
-State (the DataFrame, target, seed, holdout split, and preprocessing plan) lives in this
-module between calls, so later milestones (M3 search) reuse the same split and plan.
+State (the DataFrame, target, seed, holdout split, preprocessing plan, preflight findings and
+fitted models) lives in this module between calls, so later steps reuse the same split and plan.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import pandas as pd
 
 from .preflight import make_holdout_split, run_preflight
 from .preprocess import plan_preprocessing
+from .search import SearchError, run_search
 
 
 class FathomError(Exception):
@@ -53,5 +54,24 @@ def preflight(progress=None) -> str:
     findings = run_preflight(df, target, seed, progress=report_progress, split=STATE["split"])
     transformer, columns = plan_preprocessing(df, target, seed)
     STATE["transformer"] = transformer
+    STATE["findings"] = findings
+    STATE.pop("models", None)
     ms = (time.perf_counter() - t0) * 1000
     return _json({"findings": findings, "columns": columns, "rows": int(len(df)), "ms": round(ms, 1)})
+
+
+def search(models_json: str, cv_folds: int, budget_seconds: float, progress=None) -> str:
+    """`models_json` is a JSON list of family names. `progress(stage, pct, partial_json_or_None)`."""
+    if "transformer" not in STATE:
+        raise FathomError("Run the pre-flight checks first, then train models.")
+    models = json.loads(models_json)
+
+    def report(stage, pct, partial=None):
+        if progress:
+            progress(stage, float(pct), None if partial is None else _json(partial))
+
+    try:
+        payload = run_search(STATE, models, int(cv_folds), float(budget_seconds), report)
+    except SearchError as e:
+        raise FathomError(str(e)) from e
+    return _json(payload)

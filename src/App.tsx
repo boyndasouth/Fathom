@@ -3,6 +3,7 @@ import { getDb } from "./data/duckdb";
 import { useStore } from "./state/store";
 import ColumnTable from "./ui/ColumnTable";
 import Dropzone from "./ui/Dropzone";
+import Leaderboard from "./ui/Leaderboard";
 import PreflightPanel from "./ui/PreflightPanel";
 import SizeWarning from "./ui/SizeWarning";
 import TargetPicker from "./ui/TargetPicker";
@@ -88,6 +89,7 @@ export default function App() {
       <SizeWarning />
       <TargetPicker />
       <PreflightPanel />
+      <Leaderboard />
       <ColumnTable />
     </main>
   );

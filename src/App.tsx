@@ -93,6 +93,7 @@ export default function App() {
       <ExplorePanel />
       <Leaderboard />
       <ColumnTable />
+      <footer className="build-stamp">Build {__BUILD_COMMIT__}</footer>
     </main>
   );
 }

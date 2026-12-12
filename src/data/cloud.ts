@@ -242,3 +242,15 @@ export function cloudCheckCode(coords: Float32Array, n: number, labels: readonly
   }
   return (h >>> 0).toString(16).padStart(8, "0");
 }
+
+/**
+ * The CSV row behind one drawn point. Instance i of the cloud is display row i in every view (the
+ * UMAP view draws the first `count` of them), so this is the single place that maps an instance id
+ * to a row id; the tooltip and the click both use it. Returns null for an index that isn't drawn
+ * right now: outside this view, or hidden (legend or "Show only mistakes").
+ */
+export function rowForInstance(index: number, rowIds: readonly number[], count: number, visible?: ArrayLike<number>): number | null {
+  if (!Number.isInteger(index) || index < 0 || index >= count || index >= rowIds.length) return null;
+  if (visible && !visible[index]) return null;
+  return rowIds[index];
+}

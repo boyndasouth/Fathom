@@ -1,6 +1,6 @@
 // Production Pyodide worker: loads Python, writes Fathom's own .py modules into the
-// Pyodide filesystem, and answers `loadCsv`, `preflight`, `search` and `project`. Later
-// requests (boundary, ...) reply with an `error` until their milestone lands.
+// Pyodide filesystem, and answers `loadCsv`, `preflight`, `search`, `project` and `boundary`.
+// Later requests (predictRow, exportOnnx) reply with an `error` until their milestone lands.
 import { shortPythonError, type Evt, type JobId, type Req } from "./protocol";
 import { PYODIDE_INDEX_URL } from "./pyodideVersion";
 import { importPyodide, type PyModule, type PyodideInterface } from "./pyodideTypes";
@@ -64,47 +64,68 @@ async function init(): Promise<void> {
   post({ type: "ready", pyodideVersion: py.version, sklearnVersion });
 }
 
-/** The parts of a Python object proxy that `project` needs (a tuple and the bytes inside it). */
+/** The parts of a Python object proxy that `project` and `boundary` need (a tuple of str and bytes). */
 interface PyProxyLike {
   get(i: number): unknown;
   toJs(): unknown;
   destroy(): void;
 }
 
+/** Copy Python bytes into a fresh buffer we own (aligned for any typed array), ready to transfer. */
+function ownBytes(raw: PyProxyLike): ArrayBuffer {
+  try {
+    const bytes = raw.toJs() as Uint8Array;
+    const out = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(out).set(bytes);
+    return out;
+  } finally {
+    raw.destroy();
+  }
+}
+
+/** Read Python's (json, bytes, bytes, ...) tuple: the parsed JSON and one buffer per bytes item. */
+function readTuple(res: PyProxyLike, buffers: number): { json: Record<string, unknown>; bufs: ArrayBuffer[] } {
+  try {
+    const json = JSON.parse(String(res.get(0))) as Record<string, unknown>;
+    const bufs: ArrayBuffer[] = [];
+    for (let i = 1; i <= buffers; i++) bufs.push(ownBytes(res.get(i) as PyProxyLike));
+    return { json, bufs };
+  } finally {
+    res.destroy();
+  }
+}
+
 /**
- * `project`: Python returns (json, bytes). The bytes become a Float32Array that is transferred
- * (not copied, not sent as nested lists) along with the rest of the payload.
+ * Run a Python call that returns (json, bytes...), turn the bytes into typed arrays, and post the
+ * payload with those arrays transferred (not copied, not sent as nested lists).
  */
-async function runProject(id: JobId, method: "pca" | "umap", dims: number): Promise<void> {
+async function runArrayJob(
+  id: JobId,
+  call: (api: PyModule) => unknown,
+  arrays: readonly (readonly [string, (b: ArrayBuffer) => ArrayBufferView])[],
+): Promise<void> {
   try {
     if (initPromise) await initPromise;
     if (!pyodide || !api) throw new Error("Python isn't ready yet. Wait for it to finish loading.");
-    const res = api.project(method, dims) as PyProxyLike;
-    let json: string;
-    let bytes: Uint8Array;
-    try {
-      json = String(res.get(0));
-      const raw = res.get(1) as PyProxyLike;
-      try {
-        bytes = raw.toJs() as Uint8Array;
-      } finally {
-        raw.destroy();
-      }
-    } finally {
-      res.destroy();
-    }
-    // Copy into a fresh, 4-byte-aligned buffer we own, then hand it over.
-    const values = new Float32Array(bytes.byteLength / 4);
-    new Uint8Array(values.buffer).set(bytes);
-    const payload = { ...(JSON.parse(json) as Record<string, unknown>), values };
+    const { json, bufs } = readTuple(call(api) as PyProxyLike, arrays.length);
+    const payload: Record<string, unknown> = { ...json };
+    arrays.forEach(([key, make], i) => (payload[key] = make(bufs[i])));
     const evt: Evt = { type: "result", id, payload };
-    self.postMessage(evt, { transfer: [values.buffer] });
+    self.postMessage(evt, { transfer: bufs });
   } catch (err) {
     const raw = err instanceof Error ? err.message : String(err);
     console.error(`[fathom worker] job ${id} failed`, err);
     post({ type: "error", id, message: shortPythonError(raw) });
   }
 }
+
+const PROJECT_ARRAYS = [["values", (b: ArrayBuffer) => new Float32Array(b)]] as const;
+const BOUNDARY_ARRAYS = [
+  ["cellClass", (b: ArrayBuffer) => new Uint8Array(b)],
+  ["cellConfidence", (b: ArrayBuffer) => new Float32Array(b)],
+  ["pointPred", (b: ArrayBuffer) => new Uint8Array(b)],
+  ["pointCorrect", (b: ArrayBuffer) => new Uint8Array(b)],
+] as const;
 
 /** Run one Python call that returns a JSON string, and post `result` or a short `error`. */
 async function runJob(id: JobId, call: (api: PyModule) => unknown): Promise<void> {
@@ -146,7 +167,10 @@ self.onmessage = (e: MessageEvent<Req>) => {
       );
       return;
     case "project":
-      void runProject(req.id, req.method, req.dims);
+      void runArrayJob(req.id, (a) => a.project(req.method, req.dims), PROJECT_ARRAYS);
+      return;
+    case "boundary":
+      void runArrayJob(req.id, (a) => a.boundary(req.modelId, req.gridSize), BOUNDARY_ARRAYS);
       return;
     default:
       post({ type: "error", id: req.id, message: `"${req.type}" is not implemented yet.` });

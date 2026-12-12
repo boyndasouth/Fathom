@@ -11,6 +11,7 @@ import {
   normalizeToUnitCube,
   pcAxisLabel,
   pickNearest,
+  rowForInstance,
   samplingNote,
   throttle,
   umapCapNote,
@@ -19,6 +20,8 @@ import {
 import { devNoWebgl, devShowFps } from "../data/devFlags";
 import { useStore } from "../state/store";
 import type { ProjectPayload } from "../worker/protocol";
+import { BoundaryCells, BoundaryControls, MistakeHalos } from "./Boundaries";
+import { useBoundaries } from "./useBoundaries";
 
 export type CloudView = "pca" | "umap";
 
@@ -67,6 +70,8 @@ interface Hover {
   index: number;
   x: number;
   y: number;
+  /** The positions the point was picked on: a hover from another view or layout is stale. */
+  source: Float32Array;
 }
 
 // ---------------------------------------------------------------- 3D parts (inside <Canvas>)
@@ -171,7 +176,7 @@ function Picker({ positions, visible, onHover, onPick }: {
       const x = ev.clientX - rect.left;
       const y = ev.clientY - rect.top;
       const index = pickNearest(positions, (i) => visible[i] === 1, vp.elements, rect.width, rect.height, x, y);
-      return { index, x, y };
+      return { index, x, y, source: positions };
     };
     const move = throttle((ev: PointerEvent) => {
       if (ev.buttons !== 0) return onHover(null); // orbiting: no tooltip
@@ -314,9 +319,9 @@ function FlatScatter({ positions, count, colors, visible, onHover, onPick, hover
     () =>
       throttle((x: number, y: number) => {
         const i = nearest(x, y);
-        onHover(i < 0 ? null : { index: i, x, y });
+        onHover(i < 0 ? null : { index: i, x, y, source: positions });
       }, HOVER_MS),
-    [nearest, onHover],
+    [nearest, onHover, positions],
   );
   useEffect(() => () => move.cancel(), [move]);
 
@@ -353,11 +358,13 @@ class SceneBoundary extends Component<{ fallback: (message: string) => ReactNode
 
 // ---------------------------------------------------------------- overlays
 
-function Legend({ groups, hidden, onToggle, total }: {
+function Legend({ groups, hidden, onToggle, total, shown }: {
   groups: ClassGroup[];
   hidden: Set<string>;
   onToggle(name: string): void;
   total: number;
+  /** Points drawn now (fewer than total when classes are hidden or only mistakes are shown). */
+  shown: number;
 }) {
   return (
     <div className="cloud-legend" aria-label="Classes">
@@ -381,12 +388,27 @@ function Legend({ groups, hidden, onToggle, total }: {
           );
         })}
       </ul>
-      <div className="legend-total">{total.toLocaleString("en-US")} points · click a class to hide or show it</div>
+      <div className="legend-total">
+        {shown < total ? `${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} points shown` : `${total.toLocaleString("en-US")} points`} · click a
+        class to hide or show it
+      </div>
     </div>
   );
 }
 
-function RowPanel({ pca, index, group, onClose }: { pca: ProjectPayload; index: number; group: ClassGroup; onClose(): void }) {
+export interface RowPrediction {
+  model: string;
+  predicted: string;
+  correct: boolean;
+}
+
+function RowPanel({ pca, index, group, prediction, onClose }: {
+  pca: ProjectPayload;
+  index: number;
+  group: ClassGroup;
+  prediction: RowPrediction | null;
+  onClose(): void;
+}) {
   const target = useStore((s) => s.targetColumn);
   const appSampled = useStore((s) => s.sampled);
   const holdout = pca.split[index] === "holdout";
@@ -405,6 +427,13 @@ function RowPanel({ pca, index, group, onClose }: { pca: ProjectPayload; index: 
       <p>
         <span className="swatch" style={{ background: group.color }} /> {pca.labels[index]}
       </p>
+      {prediction && (
+        <p className={prediction.correct ? "row-pred" : "row-pred row-pred-wrong"}>
+          Predicted: <strong>{prediction.predicted}</strong>, actual: <strong>{pca.labels[index]}</strong>
+          {prediction.correct ? " (correct)" : " (wrong)"}
+          <span className="hint"> · {prediction.model}, using the whole row (not the 3D squeeze)</span>
+        </p>
+      )}
       <p className={holdout ? "split split-holdout" : "split"}>
         {holdout ? (
           <>
@@ -449,7 +478,7 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
   const active: CloudView = webgl && view === "umap" && umap.kind === "done" ? "umap" : "pca";
   const count = active === "umap" && umap.kind === "done" ? umap.n : pca.n;
   const raw = active === "umap" && umap.kind === "done" ? umap.coords : pca.values;
-  const { positions } = useMemo(() => normalizeToUnitCube(raw, count), [raw, count]);
+  const { positions, center, scale } = useMemo(() => normalizeToUnitCube(raw, count), [raw, count]);
 
   const { groups, groupOf } = useMemo(() => groupClasses(pca.labels.slice(0, count)), [pca.labels, count]);
   const hexColors = useMemo(() => Array.from(groupOf, (g) => groups[g].color), [groups, groupOf]);
@@ -457,7 +486,33 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
     const byGroup = groups.map((g) => new THREE.Color(g.color));
     return Array.from(groupOf, (g) => byGroup[g]);
   }, [groups, groupOf]);
-  const visible = useMemo(() => Uint8Array.from(groupOf, (g) => (hidden.has(groups[g].name) ? 0 : 1)), [groups, groupOf, hidden]);
+
+  // Decision boundaries (M5): only in the 3D PCA view.
+  const b = useBoundaries(pca);
+  const boundaryOff = !webgl ? "Boundaries need 3D drawing (WebGL), which isn't available here." : view === "umap" ? "umap" : null;
+  const pred = boundaryOff === null && active === "pca" ? b.active : null;
+  const onlyMistakes = pred !== null && b.onlyMistakes;
+  const visible = useMemo(
+    () => Uint8Array.from(groupOf, (g, i) => (hidden.has(groups[g].name) || (onlyMistakes && pred!.pointCorrect[i] === 1) ? 0 : 1)),
+    [groups, groupOf, hidden, onlyMistakes, pred],
+  );
+  const wrong = useMemo(() => {
+    if (!pred) return new Int32Array(0);
+    const out: number[] = [];
+    for (let i = 0; i < count; i++) if (visible[i] && pred.pointCorrect[i] === 0) out.push(i);
+    return Int32Array.from(out);
+  }, [pred, visible, count]);
+  const classColors = useMemo(() => {
+    const byClass = new Map<string, string>();
+    groups.forEach((g) => g.members.forEach((m) => byClass.set(m, g.color)));
+    return pred ? pred.classes.map((c) => byClass.get(c) ?? "#BBBBBB") : [];
+  }, [groups, pred]);
+  const shownCount = useMemo(() => {
+    let n = 0;
+    for (let i = 0; i < count; i++) n += visible[i];
+    return n;
+  }, [visible, count]);
+  const modelLabel = b.models.find((m) => m.modelId === pred?.modelId)?.label ?? "";
   const radius = pointRadius(count);
 
   const onHover = useCallback((h: Hover | null) => setHover(h), []);
@@ -472,9 +527,12 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
       }),
     [],
   );
-  // A pinned point that isn't in this view (UMAP shows fewer points) is unpinned.
-  const pinnedHere = pinned !== null && pinned < count ? pinned : null;
-  const hoverHere = hover !== null && hover.index < count ? hover : null;
+  // Instance id → row: one helper for the tooltip and the click. A hover picked on other positions
+  // (the view changed under a still mouse) or on a point that is now hidden is dropped, not shown stale.
+  const pinnedRow = pinned === null ? null : rowForInstance(pinned, pca.rowIds, count);
+  const pinnedHere = pinnedRow === null ? null : pinned;
+  const hoverRow = hover === null || hover.source !== positions ? null : rowForInstance(hover.index, pca.rowIds, count, visible);
+  const hoverHere = hoverRow === null ? null : hover;
 
   const axisLabels = useMemo(() => (pca.explainedVariance ?? [0, 0, 0]).map((s, i) => pcAxisLabel(i, s)), [pca.explainedVariance]);
   const kept = (pca.explainedVariance ?? []).reduce((a, b) => a + b, 0);
@@ -484,15 +542,23 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
 
   const overlays = (
     <>
-      <Legend groups={groups} hidden={hidden} onToggle={toggle} total={count} />
+      <Legend groups={groups} hidden={hidden} onToggle={toggle} total={count} shown={shownCount} />
       {hoverHere && (
         <div className="cloud-tooltip" style={{ left: hoverHere.x + 12, top: hoverHere.y + 12 }}>
           <span className="swatch" style={{ background: hexColors[hoverHere.index] }} /> {pca.labels[hoverHere.index]} · row{" "}
-          {pca.rowIds[hoverHere.index].toLocaleString("en-US")}
+          {hoverRow!.toLocaleString("en-US")}
         </div>
       )}
       {pinnedHere !== null && (
-        <RowPanel pca={pca} index={pinnedHere} group={groups[groupOf[pinnedHere]]} onClose={() => setPinned(null)} />
+        <RowPanel
+          pca={pca}
+          index={pinnedHere}
+          group={groups[groupOf[pinnedHere]]}
+          prediction={
+            pred ? { model: modelLabel, predicted: pred.classes[pred.pointPred[pinnedHere]], correct: pred.pointCorrect[pinnedHere] === 1 } : null
+          }
+          onClose={() => setPinned(null)}
+        />
       )}
       {showFps && webgl && (
         <span className="cloud-fps" ref={fpsRef}>
@@ -563,6 +629,7 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
         )}
         {view === "umap" && webgl && umap.kind === "idle" && umapBlocked && <p className="hint">{umapBlocked} Showing the PCA view meanwhile.</p>}
         {view === "umap" && umap.kind === "error" && <p className="error">The UMAP view failed: {umap.message}</p>}
+        <BoundaryControls b={b} unavailable={boundaryOff} wrongCount={wrong.length} points={count} />
         <p className="timing">
           {count.toLocaleString("en-US")} points · seed {seed} · cloud check code {checkCode} (the same data and seed
           always give the same code)
@@ -594,6 +661,8 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
               <Marker positions={positions} index={hoverHere?.index ?? null} radius={radius} color="#ffffff" />
               <Marker positions={positions} index={pinnedHere} radius={radius * 1.3} color="#ffffff" />
               {active === "pca" && <Axes labelRefs={axisLabelRefs} />}
+              {pred && <BoundaryCells key={pred.gridSize} payload={pred} mode={b.mode} classColors={classColors} center={center} scale={scale} />}
+              {pred && <MistakeHalos positions={positions} wrong={wrong} radius={radius} />}
               <Picker positions={positions} visible={visible} onHover={onHover} onPick={onPick} />
               <OrbitControls makeDefault enableDamping={false} />
               {showFps && <FpsCounter target={fpsRef} />}

@@ -122,3 +122,14 @@ tr.model-skipped_budget td, tr.model-skipped_budget th, tr.model-failed td, tr.m
 .flat-axis { position: absolute; font-size: 0.75rem; color: #c9d1dd; pointer-events: none; }
 .flat-axis-x { bottom: 8px; right: 16px; }
 .flat-axis-y { top: 8px; left: 50%; transform: translateX(8px); }
+
+/* M5: decision boundaries */
+.boundary-controls { margin: 8px 0; padding: 8px 10px; border: 1px solid rgba(127, 127, 127, 0.35); border-radius: 8px; }
+.boundary-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.boundary-row label { display: inline-flex; align-items: center; gap: 4px; }
+.boundary-row .view-toggle button { padding: 4px 10px; }
+.boundary-note strong { font-weight: 600; }
+.cloud-row .row-pred { padding: 4px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.06); }
+.cloud-row .row-pred-wrong { background: rgba(255, 255, 255, 0.16); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5); }
+
+.build-stamp { margin: 32px 0 8px; font-size: 0.75rem; opacity: 0.6; font-family: ui-monospace, Consolas, monospace; }

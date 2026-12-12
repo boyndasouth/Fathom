@@ -1,8 +1,11 @@
 """Model search: compare model families with stratified cross-validation, within a time budget.
 
 `run_search(state, models, cv_folds, budget_seconds, on_progress)` returns a SearchPayload dict
-(see src/worker/protocol.ts). Every model is a Pipeline(preprocessor, estimator), cloned for each
-fold, so preprocessing is fitted on training folds only. The holdout split is never used for search.
+(see src/worker/protocol.ts). For cross-validation every model is a Pipeline(preprocessor, estimator),
+cloned for each fold, so preprocessing is fitted on training folds only. The final refit of each model
+is Pipeline([("prep", shared), ("est", estimator)]), where `shared` is the preprocessor fitted once on
+the whole training split (`preprocess.fitted_preprocessor`), the same one the PCA view uses (M5).
+The holdout split is never used to fit anything.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.tree import DecisionTreeClassifier
 
 from .preflight import labels
+from .preprocess import fitted_preprocessor
 
 # At most this many training rows are used for the search (one seeded, stratified sample).
 SEARCH_MAX_ROWS = 10_000
@@ -232,6 +236,8 @@ def run_search(state: dict, models: list[str], cv_folds: int, budget_seconds: fl
                           "cross-validate. Merge it with another class or add rows.")
     splitter = StratifiedKFold(n_splits=folds_used, shuffle=True, random_state=seed)
     splits = list(splitter.split(X, y))
+    shared = fitted_preprocessor(state)
+    Xt = shared.transform(X)  # search rows in the shared feature space, for every final refit
 
     requested = list(dict.fromkeys(models))
     bad = [m for m in requested if m not in OFFERED and m not in NOT_OFFERED]
@@ -249,7 +255,7 @@ def run_search(state: dict, models: list[str], cv_folds: int, budget_seconds: fl
 
     for family in families:
         est = make_estimator(family, seed)
-        pipe = Pipeline([("prep", state["transformer"]), ("model", est)])
+        pipe = Pipeline([("prep", state["transformer"]), ("est", est)])
         result = {"modelId": family, "family": family, "label": LABELS[family],
                   "params": shown_params(family, est)}
         m0 = clock()
@@ -289,7 +295,7 @@ def run_search(state: dict, models: list[str], cv_folds: int, budget_seconds: fl
                 emit(f"{LABELS[family]}: skipped (time budget)", result)
                 continue
             emit(f"{LABELS[family]}: final fit on all search rows")
-            final = clone(pipe).fit(X, y)
+            final = Pipeline([("prep", shared), ("est", clone(est).fit(Xt, y))])
             units_done += 1
             cv = _mean_scores(fold_scores)
             tf1 = float(np.mean(train_f1))

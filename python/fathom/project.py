@@ -5,23 +5,26 @@ except that `values` is a float32 numpy array (worker_api sends it as raw bytes,
 
 - Display rows: a seeded, stratified sample of at most DISPLAY_MAX_ROWS rows from the whole loaded
   dataset (training and holdout rows), each tagged with its split.
-- A clone of the preprocessor is fitted on the TRAINING split only, then applied to the display rows.
-- "pca": PCA(3) fitted on the transformed training rows. The fitted preprocessor and PCA are kept in
-  state["projection"] so M5 can map 3D grid points back to feature space with `inverse_transform`.
+- The shared preprocessor (`preprocess.fitted_preprocessor`: fitted once on the TRAINING split only,
+  and also used by every final model) is applied to the display rows.
+- "pca": PCA(3) fitted on the transformed training rows. The PCA, the display rows and their PCA
+  coordinates are kept in state["projection"] so boundary.py can map 3D grid points back to feature
+  space with `inverse_transform`.
 - "umap": the transformed feature matrix (reduced to UMAP_MAX_DIMS with PCA when wider), which
   UMAP-js lays out in the browser. UMAP is display only.
 """
 
 from __future__ import annotations
 
+import hashlib
 import math
 
 import numpy as np
 import pandas as pd
-from sklearn.base import clone
 from sklearn.decomposition import PCA
 
 from .preflight import labels
+from .preprocess import fitted_preprocessor
 
 # At most this many rows are drawn in the cloud (Iris Xe budget; see SPEC §3).
 DISPLAY_MAX_ROWS = 20_000
@@ -100,14 +103,22 @@ def original_rows(df: pd.DataFrame, idx: np.ndarray) -> dict[str, list]:
     return {str(c): [_json_value(v) for v in sub[c].tolist()] for c in df.columns}
 
 
+def projection_code(values: np.ndarray, labels_: list[str]) -> str:
+    """Short code for one projection: its float32 coordinates and labels. boundary.py returns the
+    PCA one, so the UI can refuse a boundary that was computed for a different cloud."""
+    h = hashlib.sha1(np.ascontiguousarray(values, dtype=np.float32).tobytes())
+    h.update("\x1f".join(labels_).encode("utf-8"))
+    return h.hexdigest()[:8]
+
+
 def _fit_prep(state: dict, X_all: pd.DataFrame, train_idx: np.ndarray):
-    """The preprocessor, cloned and fitted on the training split only (cached for this state)."""
+    """The shared preprocessor and the transformed training rows (cached for this state)."""
+    prep = fitted_preprocessor(state)
     cached = state.get("projection")
-    if cached is not None and cached.get("transformer_src") is state["transformer"]:
-        return cached["prep"], cached["Xt_train"]
-    prep = clone(state["transformer"]).fit(X_all.iloc[train_idx])
+    if cached is not None and cached.get("prep") is prep:
+        return prep, cached["Xt_train"]
     Xt_train = np.asarray(prep.transform(X_all.iloc[train_idx]), dtype=np.float64)
-    state["projection"] = {"transformer_src": state["transformer"], "prep": prep, "Xt_train": Xt_train}
+    state["projection"] = {"prep": prep, "Xt_train": Xt_train}
     return prep, Xt_train
 
 
@@ -141,13 +152,15 @@ def project(state: dict, method: str, dims: int = 3) -> dict:
         coords = np.zeros((len(idx), 3), dtype=np.float64)
         coords[:, :k] = pca.transform(Xt)
         evr = [float(v) for v in pca.explained_variance_ratio_] + [0.0] * (3 - k)
-        state["projection"].update(pca=pca, components=k)
+        code = projection_code(coords, [str(v) for v in y_all[idx]])
+        state["projection"].update(pca=pca, components=k, idx=idx, coords=coords, code=code)
         values, width, extra = coords, 3, {"explainedVariance": [round(v, 6) for v in evr]}
     else:
         if Xt_train.shape[1] > UMAP_MAX_DIMS:
             reducer = PCA(n_components=UMAP_MAX_DIMS, random_state=seed).fit(Xt_train)
             Xt = reducer.transform(Xt)
         values, width, extra = Xt, Xt.shape[1], {}
+        code = projection_code(Xt, [str(v) for v in y_all[idx]])
 
     classes = sorted(set(y_all[idx].tolist()))
     # Row ids count data rows of the CSV Python received, from 1 (the header is not counted).
@@ -160,6 +173,7 @@ def project(state: dict, method: str, dims: int = 3) -> dict:
         "sampled": bool(len(idx) < len(df)),
         "dims": int(width),
         "values": np.ascontiguousarray(values, dtype=np.float32),
+        "projectionCode": code,
         **extra,
         "labels": [str(v) for v in y_all[idx]],
         "classes": classes,

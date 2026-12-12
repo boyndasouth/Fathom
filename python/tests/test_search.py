@@ -107,7 +107,7 @@ def test_first_fold_estimate_skips_a_slow_model(monkeypatch):
 
     def slow_clone(est):
         c = real_clone(est)
-        if type(c.named_steps["model"]).__name__ == "LogisticRegression":
+        if type(getattr(c, "named_steps", {}).get("est", c)).__name__ == "LogisticRegression":
             fit = c.fit
             c.fit = lambda X, y: (now.__setitem__(0, now[0] + 20), fit(X, y))[1]
         return c
@@ -163,20 +163,33 @@ def test_too_good_stays_off_for_clean_datasets(loader):
 
 
 def test_folds_never_touch_the_holdout(monkeypatch):
-    seen = []
+    seen, final_rows = [], []
 
     def spy_clone(est):
         c = real_clone(est)
         fit = c.fit
-        c.fit = lambda X, y: (seen.append(set(X.index)), fit(X, y))[1]
+
+        def spy_fit(X, y):
+            if hasattr(X, "index"):  # a fold: the whole pipeline on raw rows
+                seen.append(set(X.index))
+            else:  # the final refit: the estimator on rows already in the shared feature space
+                final_rows.append(len(X))
+            return fit(X, y)
+
+        c.fit = spy_fit
         return c
 
     monkeypatch.setattr(search, "clone", spy_clone)
     state = make_state(planted.base())
     run_search(state, FAST, 3, 600)
-    holdout = set(state["split"][1].tolist())
-    assert len(seen) == 3 * (3 + 1)  # 3 models x (3 folds + final fit)
+    train, test = state["split"]
+    holdout = set(test.tolist())
+    assert len(seen) == 3 * 3  # 3 models x 3 folds
     assert all(rows.isdisjoint(holdout) for rows in seen)
+    assert final_rows == [len(train)] * 3  # each final fit: all (search) training rows, no holdout
+    # The shared preprocessor of the final models was fitted on the training split only.
+    scaler = state["fitted_preprocessor"].named_transformers_["impute_scale"].named_steps["scale"]
+    assert scaler.n_samples_seen_ == len(train)
 
 
 def test_search_rows_are_capped_stratified_and_seeded():

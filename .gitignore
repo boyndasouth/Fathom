@@ -32,3 +32,6 @@ tests/fixtures/generated/
 
 # Python virtual environment (desktop tests)
 .venv/
+
+# Scratch output from local browser checks (profiles, screenshots); delete after use
+.tmp/

@@ -15,6 +15,7 @@ function pca(): ProjectPayload {
     split: ["train", "holdout", "train"],
     rowIds: [1, 4, 9],
     rows: { age: [22, null, 30.5], town: ["a", "b", null], survived: ["yes", "no", "yes"] },
+    projectionCode: "0a1b2c3d",
   };
 }
 
@@ -25,6 +26,12 @@ function umap(): ProjectPayload {
 }
 
 describe("isProjectPayload", () => {
+  it("requires the projection code (M5)", () => {
+    const { projectionCode: _drop, ...rest } = pca();
+    void _drop;
+    expect(isProjectPayload(rest)).toBe(false);
+  });
+
   it("accepts well-formed PCA and UMAP payloads", () => {
     expect(isProjectPayload(pca())).toBe(true);
     expect(isProjectPayload(umap())).toBe(true);

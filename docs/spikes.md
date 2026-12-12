@@ -99,3 +99,25 @@ Measured on the builder's laptop with headless Chrome (new headless mode) on the
 3. Same CSV + seed → same cloud: two separate page loads gave identical cloud check codes (Titanic: PCA `07e5ed55`, UMAP `769cb67a`).
 4. Python `project()` on the 50k sample (desktop Python): about 0.5 s for PCA and 1.1 s for the UMAP input. The PCA payload's JSON part (labels, splits, original values) is about 2.9 MB for 20,000 rows × 14 columns.
 5. Budget-skip check (`?searchBudget=5`, 50k sample): the baseline finished, and logistic regression, decision tree and gradient boosting were skipped after their first fold, each with its note. Random forest was skipped before it started ("the time budget was used up").
+
+## M5 measurements: decision boundaries (seed 42)
+
+Same setup as M4 (headless Chrome on the Iris Xe, ANGLE D3D11, dev server, `?fps=1`, 1280 px, DPR 1). Boundary times are Python's own timing inside Pyodide (the `ms` field); "first" includes the exact predictions for every displayed row, which are then cached per model, so a later grid-size change only redoes the grid.
+
+| Scene | Drawn | fps while orbiting | fps when idle |
+|---|---|---|---|
+| Titanic, logistic regression, Boundary 20³ | 900 points + halos + boundary cells | 54–57 | 0 |
+| Titanic, Regions 20³ | 900 + 8,000 cells | 55–58 | 0 |
+| 50k sample, logistic regression, Boundary 20³ | 20,000 points + 5,566 halos + boundary cells | 54–57 | 0 |
+| 50k sample, decision tree, Boundary 20³ | 20,000 + halos + cells | 54–57 | 0 |
+| 50k sample, random forest, Boundary 32³ | 20,000 + halos + cells | 53–57 | 0 |
+| 50k sample, decision tree, Boundary 32³ | 20,000 + halos + cells | 53–57 | 0 |
+| 50k sample, decision tree, Regions 20³ | 20,000 + 8,000 cells + halos | 51–56 | 0 |
+
+**Boundary time in the browser (50k sample, 20,000 displayed rows):** first request at 20³: logistic regression 0.17 s, decision tree 0.24 s, gradient boosting 0.67 s, random forest 0.75 s, baseline 0.23 s. At 32³ (points cached): 0.02–0.36 s. Titanic: under 0.1 s for every model. Nearest neighbours is not in the default model set; on desktop Python it took 1.0 s (20³) and 1.5 s (32³) on the 20,000 rows.
+
+**Agreement** (how often the 3D picture predicts what the real model predicts on the displayed rows): Titanic 56% (logistic regression) to 65% (decision tree); 50k sample 61% (tree) to 66% (logistic regression, gradient boosting); the baseline is always 100%. The PCA view keeps 65% (Titanic) and 25% (50k sample) of the spread, so a large share of what the models use is squeezed out; the UI shows the agreement next to the boundary.
+
+**Shared preprocessor:** holdout scores did not change on Titanic (its search rows already are the whole training split) and changed by at most 0.0002 F1 on the 50k sample (nearest neighbours only), compared with M3/M4 on desktop Python. The PCA cloud check codes are unchanged (Titanic PCA `07e5ed55`).
+
+**Hover vs click:** 15/15 points on Titanic and 40/40 on the 20k cloud (20 before training, 20 with boundaries on) showed the same row in the tooltip and in the pinned panel. The M4 mismatch was most likely a stale tooltip: the hover state kept an instance index after the positions under it changed (for example when the UMAP layout replaced the PCA view under a still mouse). A hover now remembers the positions it was picked on and is dropped when they change, and the tooltip and the click both map instance → row through `rowForInstance` (`src/data/cloud.ts`).

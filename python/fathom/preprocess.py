@@ -212,3 +212,25 @@ def plan_preprocessing(df: pd.DataFrame, target: str, seed: int = 42):
             steps.append((action, pipe, by_action[action]))
     transformer = ColumnTransformer(steps, remainder="drop", verbose_feature_names_out=False)
     return transformer, report
+
+
+# ---------------------------------------------------------------- the shared fitted preprocessor (M5)
+
+
+def fitted_preprocessor(state: dict):
+    """The preprocessor fitted ONCE on the whole training split (never the holdout), cached in state.
+
+    Every model's final refit and the PCA projection share it, so a point in PCA space maps back
+    (inverse PCA) into exactly the feature space each final model was trained on. Cross-validation
+    still clones and refits the preprocessor inside every fold, so validation rows never leak.
+    """
+    if state.get("fitted_preprocessor") is not None and state.get("fitted_preprocessor_src") is state["transformer"]:
+        return state["fitted_preprocessor"]
+    from sklearn.base import clone
+
+    df, target = state["df"], state["target"]
+    train_idx = np.asarray(state["split"][0])
+    prep = clone(state["transformer"]).fit(df.drop(columns=[target]).iloc[train_idx])
+    state["fitted_preprocessor"] = prep
+    state["fitted_preprocessor_src"] = state["transformer"]
+    return prep

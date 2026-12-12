@@ -115,11 +115,13 @@ fathom/
       duckdb.ts
       profile.ts
       cloud.ts          # pure helpers for the data cloud (normalise, palette, picking)
+      boundary.ts       # pure helpers for boundaries (boundary cells, easing, layout) (M5)
     state/
       store.ts
     scenes/
       DataCloud.tsx
       Boundaries.tsx
+      useBoundaries.ts  # boundary state and requests for Boundaries.tsx (M5)
       Terrain.tsx
       ErrorExplorer.tsx
       PipelineFlow.tsx  # optional

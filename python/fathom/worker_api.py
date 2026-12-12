@@ -1,4 +1,5 @@
-"""The functions the Pyodide worker calls. Each returns a JSON string (`project` also returns bytes).
+"""The functions the Pyodide worker calls. Each returns a JSON string (`project` and `boundary` also
+return raw bytes for their arrays).
 
 State (the DataFrame, target, seed, holdout split, preprocessing plan, preflight findings, fitted
 models and the fitted projection) lives in this module between calls, so later steps reuse the same
@@ -14,6 +15,7 @@ import time
 import numpy as np
 import pandas as pd
 
+from .boundary import boundary as run_boundary
 from .preflight import make_holdout_split, run_preflight
 from .preprocess import plan_preprocessing
 from .project import ProjectError
@@ -64,6 +66,8 @@ def preflight(progress=None) -> str:
     STATE["findings"] = findings
     STATE.pop("models", None)
     STATE.pop("projection", None)
+    STATE.pop("fitted_preprocessor", None)
+    STATE.pop("fitted_preprocessor_src", None)
     ms = (time.perf_counter() - t0) * 1000
     return _json({"findings": findings, "columns": columns, "rows": int(len(df)), "ms": round(ms, 1)})
 
@@ -96,3 +100,15 @@ def project(method: str, dims: int = 3):
         raise FathomError(str(e)) from e
     values = payload.pop("values")
     return _json(payload), values.tobytes()
+
+
+def boundary(model_id: str, grid_size: int):
+    """Returns (json, cellClass, cellConfidence, pointPred, pointCorrect): the BoundaryPayload without
+    its arrays, then each array as raw bytes (uint8, float32, uint8, uint8). The worker turns them into
+    typed arrays and transfers them."""
+    try:
+        payload = run_boundary(STATE, str(model_id), int(grid_size))
+    except ProjectError as e:
+        raise FathomError(str(e)) from e
+    arrays = [payload.pop(k) for k in ("cellClass", "cellConfidence", "pointPred", "pointCorrect")]
+    return (_json(payload), *(np.ascontiguousarray(a).tobytes() for a in arrays))

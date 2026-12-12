@@ -228,6 +228,8 @@ export interface ProjectPayload {
   rowIds: number[];
   /** Original values, column by column. */
   rows: Record<string, CellValue[]>;
+  /** Short code for these coordinates and labels (M5: a boundary must carry the same one). */
+  projectionCode: string;
 }
 
 const isCell = (v: unknown): v is CellValue => v === null || isStr(v) || isNum(v);
@@ -248,8 +250,54 @@ export function isProjectPayload(x: unknown): x is ProjectPayload {
   if (!Array.isArray(x.labels) || x.labels.length !== n || !x.labels.every((l) => isStr(l) && classes.has(l))) return false;
   if (!Array.isArray(x.split) || x.split.length !== n || !x.split.every((s) => s === "train" || s === "holdout")) return false;
   if (!Array.isArray(x.rowIds) || x.rowIds.length !== n || !x.rowIds.every(isCount)) return false;
-  if (!isRecord(x.rows)) return false;
+  if (!isRecord(x.rows) || !isStr(x.projectionCode)) return false;
   return Object.values(x.rows).every((col) => Array.isArray(col) && col.length === n && col.every(isCell));
+}
+
+// ---- Payloads (M5): decision boundaries in the PCA view. Python: python/fathom/boundary.py.
+
+export interface BoundaryPayload {
+  modelId: string;
+  gridSize: number;
+  /** projectionCode of the PCA cloud this was computed for. */
+  projectionCode: string;
+  /** PCA space. */
+  bounds: { min: [number, number, number]; max: [number, number, number] };
+  classes: string[];
+  /** gridSize³, index into classes, x fastest. */
+  cellClass: Uint8Array;
+  /** gridSize³, 0–1. */
+  cellConfidence: Float32Array;
+  /** Per displayed point, same order as ProjectPayload. */
+  pointPred: Uint8Array;
+  /** 1 = correct. */
+  pointCorrect: Uint8Array;
+  /** 0–1. */
+  agreement: number;
+  ms: number;
+}
+
+const isTriple = (x: unknown): x is [number, number, number] => Array.isArray(x) && x.length === 3 && x.every(isNum);
+
+/** Runtime check. `points`: the number of displayed points the payload must cover. */
+export function isBoundaryPayload(x: unknown, points?: number): x is BoundaryPayload {
+  if (!isRecord(x)) return false;
+  if (!isStr(x.modelId) || !isStr(x.projectionCode) || !isCount(x.gridSize) || x.gridSize < 2) return false;
+  if (!isRecord(x.bounds) || !isTriple(x.bounds.min) || !isTriple(x.bounds.max)) return false;
+  const lo = x.bounds.min;
+  const hi = x.bounds.max;
+  if (!lo.every((v, i) => v < hi[i])) return false;
+  if (!Array.isArray(x.classes) || x.classes.length < 1 || x.classes.length > 255 || !x.classes.every(isStr)) return false;
+  const cells = x.gridSize ** 3;
+  const k = x.classes.length;
+  if (!(x.cellClass instanceof Uint8Array) || x.cellClass.length !== cells || !x.cellClass.every((c) => c < k)) return false;
+  if (!(x.cellConfidence instanceof Float32Array) || x.cellConfidence.length !== cells) return false;
+  if (!x.cellConfidence.every((c) => c >= 0 && c <= 1.000001)) return false;
+  if (!(x.pointPred instanceof Uint8Array) || !x.pointPred.every((c) => c < k)) return false;
+  if (!(x.pointCorrect instanceof Uint8Array) || x.pointCorrect.length !== x.pointPred.length) return false;
+  if (!x.pointCorrect.every((c) => c === 0 || c === 1)) return false;
+  if (points !== undefined && x.pointPred.length !== points) return false;
+  return isScore(x.agreement) && isNum(x.ms) && x.ms >= 0;
 }
 
 /**

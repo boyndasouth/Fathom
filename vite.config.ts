@@ -18,9 +18,23 @@ if (process.platform === "win32" && process.env.VITEST && /^[a-z]:/.test(process
   process.exit(child.status ?? 1);
 }
 
+/**
+ * Short commit hash shown in the footer, so the live site can be matched to a commit on `main`.
+ * Cloudflare Workers Builds sets WORKERS_CI_COMMIT_SHA (Pages: CF_PAGES_COMMIT_SHA); otherwise ask
+ * git; "dev" when neither works (for example a copy without .git).
+ */
+function buildCommit(): string {
+  const fromCi = process.env.WORKERS_CI_COMMIT_SHA || process.env.CF_PAGES_COMMIT_SHA;
+  if (fromCi) return fromCi.slice(0, 7);
+  const git = spawnSync("git", ["rev-parse", "--short=7", "HEAD"], { encoding: "utf8" });
+  const hash = git.status === 0 ? git.stdout.trim() : "";
+  return /^[0-9a-f]{7,}$/.test(hash) ? hash : "dev";
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  define: { __BUILD_COMMIT__: JSON.stringify(buildCommit()) },
   worker: { format: "es" },
   build: {
     rollupOptions: {

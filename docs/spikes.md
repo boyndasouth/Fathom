@@ -309,3 +309,12 @@ Every other model on both datasets: ONNX, no ties.
 | Build | Pyodide from | Min | Median | Max | Runs |
 |---|---|---|---|---|---|
 | `dc8c0d6` (M7a) | jsDelivr | 17.7 s | 18.4 s | 19.6 s | 5 of 5 ready |
+| `30dc10e` (M7b) | this site | 20.7 s | 21.3 s | 21.8 s | 5 of 5 ready |
+
+On this connection today jsDelivr was fast and steady (the 23–80 s loads and the 120 s stall seen before did not happen), and the self-hosted first visit is about 3 s slower. The likely cause: on a first visit the service worker also downloads its 16 MiB app shell (mostly the onnxruntime `.wasm`) at the same time. The gains are elsewhere: no dependence on a third-party CDN, a narrower spread, and every later visit loads from the device (Python ready in about 14–15 s offline in the preview runs, with no download). The watchdog is unchanged.
+
+**Live deploy checks (`30dc10e`):**
+- Cloudflare Workers Builds ran `npm run build`, including the downloads (so outbound HTTPS works during the build). It was live about 2 minutes after the push.
+- Headers from `public/_headers`: `/`, `/sw.js` and `/manifest.webmanifest` get `Cache-Control: no-cache`; `/assets/*`, `/pyodide/*` and `/duckdb/*` get `public, max-age=31536000, immutable`.
+- Content types (set by Cloudflare from the extension): `.mjs` `text/javascript`, `.wasm` `application/wasm`, the manifest `application/manifest+json`. The DuckDB `.part` files have none, which is fine: they are fetched as bytes and joined into an `application/wasm` blob.
+- Network during the cold loads: 25–27 Pyodide requests and 5–6 DuckDB requests, all to `fathom.shiwin-dev.workers.dev`; none to jsDelivr.

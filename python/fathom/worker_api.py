@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from .boundary import boundary as run_boundary
+from .explain import explain_row
 from .preflight import make_holdout_split, run_preflight
 from .preprocess import plan_preprocessing
 from .project import ProjectError
@@ -68,6 +69,7 @@ def preflight(progress=None) -> str:
     STATE.pop("projection", None)
     STATE.pop("fitted_preprocessor", None)
     STATE.pop("fitted_preprocessor_src", None)
+    STATE.pop("explain", None)
     ms = (time.perf_counter() - t0) * 1000
     return _json({"findings": findings, "columns": columns, "rows": int(len(df)), "ms": round(ms, 1)})
 
@@ -112,3 +114,19 @@ def boundary(model_id: str, grid_size: int):
         raise FathomError(str(e)) from e
     arrays = [payload.pop(k) for k in ("cellClass", "cellConfidence", "pointPred", "pointCorrect")]
     return (_json(payload), *(np.ascontiguousarray(a).tobytes() for a in arrays))
+
+
+def predict_row(model_id: str, row_json: str) -> str:
+    """`row_json`: a JSON object of original values; the optional key `__rowId` names a loaded row.
+    Returns the PredictRowPayload (M6a) as JSON."""
+    try:
+        row = json.loads(row_json)
+    except ValueError as e:
+        raise FathomError("The row to explain wasn't valid JSON.") from e
+    if not isinstance(row, dict):
+        raise FathomError("The row to explain must be a set of column values.")
+    try:
+        payload = explain_row(STATE, str(model_id), row)
+    except ProjectError as e:
+        raise FathomError(str(e)) from e
+    return _json(payload)

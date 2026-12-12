@@ -1,6 +1,6 @@
 // Production Pyodide worker: loads Python, writes Fathom's own .py modules into the
-// Pyodide filesystem, and answers `loadCsv`, `preflight`, `search`, `project` and `boundary`.
-// Later requests (predictRow, exportOnnx) reply with an `error` until their milestone lands.
+// Pyodide filesystem, and answers `loadCsv`, `preflight`, `search`, `project`, `boundary` and
+// `predictRow`. `exportOnnx` replies with an `error` until its milestone lands.
 import { shortPythonError, type Evt, type JobId, type Req } from "./protocol";
 import { PYODIDE_INDEX_URL } from "./pyodideVersion";
 import { importPyodide, type PyModule, type PyodideInterface } from "./pyodideTypes";
@@ -171,6 +171,10 @@ self.onmessage = (e: MessageEvent<Req>) => {
       return;
     case "boundary":
       void runArrayJob(req.id, (a) => a.boundary(req.modelId, req.gridSize), BOUNDARY_ARRAYS);
+      return;
+    case "predictRow":
+      // `row` holds original values; the optional reserved key `__rowId` names a loaded row.
+      void runJob(req.id, (a) => a.predict_row(req.modelId, JSON.stringify(req.row)));
       return;
     default:
       post({ type: "error", id: req.id, message: `"${req.type}" is not implemented yet.` });

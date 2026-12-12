@@ -102,6 +102,7 @@ fathom/
       search.py
       project.py
       boundary.py
+      explain.py        # error explorer: explain_row, error_summary (M6a)
       export.py
       worker_api.py     # keeps data, target, seed, holdout split, preprocessor, fitted models between calls
     tests/              # pytest, runnable on desktop Python
@@ -116,6 +117,7 @@ fathom/
       profile.ts
       cloud.ts          # pure helpers for the data cloud (normalise, palette, picking)
       boundary.ts       # pure helpers for boundaries (boundary cells, easing, layout) (M5)
+      errors.ts         # pure helpers for the error explorer (mistakes list, neighbour positions) (M6a)
     state/
       store.ts
     scenes/
@@ -123,7 +125,8 @@ fathom/
       Boundaries.tsx
       useBoundaries.ts  # boundary state and requests for Boundaries.tsx (M5)
       Terrain.tsx
-      ErrorExplorer.tsx
+      ErrorExplorer.tsx # 3D links to similar rows (M6a)
+      useErrorExplorer.ts # explorer state and predictRow requests (M6a)
       PipelineFlow.tsx  # optional
     ui/
       Dropzone.tsx
@@ -131,6 +134,7 @@ fathom/
       PreflightPanel.tsx
       ExplorePanel.tsx  # "Explore your data": fetches projections, hosts DataCloud
       Leaderboard.tsx
+      ErrorPanel.tsx    # error explorer panel under the 3D view (M6a)
       ExportPanel.tsx
       Tour.tsx
     App.tsx

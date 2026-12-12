@@ -115,3 +115,12 @@ export function agreementNote(agreement: number): string {
 
 export const APPROX_NOTE = "Approximate: the model is tested on a 3D squeeze of your data";
 export const UMAP_NOTE = "Boundaries need the PCA view; UMAP can't be reversed";
+
+/** Below this agreement the 3D picture is only a rough guide, and the UI says so. */
+export const LOW_AGREEMENT = 0.7;
+export const LOW_AGREEMENT_NOTE = "The 3D picture is a rough guide for this data; trust the leaderboard and the error explorer for details.";
+
+/** The extra sentence shown under the agreement figure, or null when agreement is high enough. */
+export function lowAgreementNote(agreement: number): string | null {
+  return agreement < LOW_AGREEMENT ? LOW_AGREEMENT_NOTE : null;
+}

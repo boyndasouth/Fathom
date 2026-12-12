@@ -15,6 +15,7 @@ import {
   cellAlphas,
   cellLayout,
   easeInOutCubic,
+  lowAgreementNote,
   TRANSITION_MS,
   UMAP_NOTE,
   type BoundaryMode,
@@ -308,6 +309,7 @@ export function BoundaryControls({ b, unavailable, wrongCount, points }: {
           "Fathom asks the model about points on a grid in this view, then maps them back to your columns."
         )}
       </p>
+      {b.active && lowAgreementNote(b.active.agreement) && <p className="hint low-agreement">{lowAgreementNote(b.active.agreement)}</p>}
       {b.active && (
         <p className="hint">
           {b.mode === "boundary"

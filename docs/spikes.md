@@ -121,3 +121,45 @@ Same setup as M4 (headless Chrome on the Iris Xe, ANGLE D3D11, dev server, `?fps
 **Shared preprocessor:** holdout scores did not change on Titanic (its search rows already are the whole training split) and changed by at most 0.0002 F1 on the 50k sample (nearest neighbours only), compared with M3/M4 on desktop Python. The PCA cloud check codes are unchanged (Titanic PCA `07e5ed55`).
 
 **Hover vs click:** 15/15 points on Titanic and 40/40 on the 20k cloud (20 before training, 20 with boundaries on) showed the same row in the tooltip and in the pinned panel. The M4 mismatch was most likely a stale tooltip: the hover state kept an instance index after the positions under it changed (for example when the UMAP layout replaced the PCA view under a still mouse). A hover now remembers the positions it was picked on and is dropped when they change, and the tooltip and the click both map instance → row through `rowForInstance` (`src/data/cloud.ts`).
+
+## M6a measurements: error explorer and M5 carry-overs (seed 42)
+
+Same laptop and GPU (`ANGLE (Intel, Intel(R) Iris(R) Xe Graphics, Direct3D11)`), dev server, `?fps=1`, 1280 px window, DPR 1, driven over the DevTools protocol by a throwaway script. "Headed" = a normal, visible Edge window (brought to the front); "headless" = new headless mode. On-demand rendering means fps while orbiting equals the rate of drag events the script sends; the script sends them back to back, so 60 is the display cap.
+
+**M5 carry-overs (50k sample, 20,000 displayed rows, in the browser):**
+
+| Measurement | Result |
+|---|---|
+| Boundary with nearest neighbours, first request at 20³ (includes exact predictions for all 20,000 displayed rows) | **22.1 s** |
+| Same model at 32³ (point predictions cached; the 32,768 grid cells alone) | 15.4 s |
+| First grid-32 request, empty per-row cache: decision tree | 0.37 s |
+| First grid-32 request, empty per-row cache: gradient boosting | 1.06 s |
+
+Nearest neighbours is about 20× slower in Pyodide than the 1.0–1.5 s measured on desktop Python in M5 (single-threaded WebAssembly, brute-force distances to the 10,000 search rows). It is still not in the default model set; a user who adds it waits about 20 s for its boundary, with the "Asking … about N grid points" message on screen.
+
+**fps, 50k sample (20,000 points), headed window:**
+
+| Scene | fps while orbiting | idle |
+|---|---|---|
+| Plain PCA cloud | 59–61 | 0 |
+| Logistic regression, Boundary 20³ + halos | 45–60 | 0 |
+| Same + error explorer (5 lines, ghost points) | 59–61 | 0 |
+
+Headless gave 59–61 for all three. Titanic (900 points), headless: 30–34 with an earlier version of the script that paused 8 ms between drag events (the cap was the script, not the GPU: the plain cloud gave the same 30–32).
+
+**Explanation time (`predictRow`, Python's own timing inside Pyodide):**
+
+| Data | First call for a model | Later rows, same model (cached) |
+|---|---|---|
+| Titanic, logistic regression | 1.16 s | 0.02–0.04 s |
+| Titanic, random forest | 1.72 s | – |
+| 50k sample, logistic regression | 1.0–2.9 s (three runs) | 0.02–0.06 s |
+| 50k sample, random forest | 2.0–3.6 s (three runs) | – |
+
+The first call builds the nearest-neighbour index over the training split (40,000 rows on the 50k sample) and runs permutation importance (≤ 2,000 held-out rows × 5 repeats × each column); both are cached. The rest of a call (neighbours, typical-value swaps, PCA positions) takes about 0.05 s.
+
+**Checks:** the confusion matrix matches the leaderboard (Titanic, logistic regression: 84 + 55 of 180 held-out rows correct; the held-out mistake list has 18 + 23 = 41 rows). Clicking a glowing point opened the explorer for the same row the pinned row panel showed, with the same prediction, on Titanic and the 50k sample for logistic regression and the random forest. Agreement was below 70% in every run (Titanic 56–61%, 50k sample 60–67%), so the "rough guide" sentence showed each time.
+
+**Fixed during the check:** the explorer's `open` callback was a new function on every render, so the 3D picker re-registered its pointer listeners whenever the hover tooltip changed; a re-registration between pointer-down and pointer-up would drop the click. It is now stable (`useCallback`).
+
+**Housekeeping:** the leftover dev server on port 5277 (PID 39836, this repo's Vite) was stopped. Free space on C: was 0.1 GB at the start; with the builder's approval, seven stale `fathom-edge-*` browser profiles in `%TEMP%` (from the M4/M5 checks) were deleted and the npm cache was cleared, giving about 9–10 GB. Parts of those seven profiles could not be deleted because seven old headless Edge processes from the earlier checks still hold them open. All of this milestone's temporary files (`.tmp/`) were deleted.

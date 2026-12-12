@@ -140,6 +140,8 @@ export interface ModelResult {
   overfitGap?: number;
   holdout?: Scores;
   fitSeconds?: number;
+  /** M6a: holdout confusion matrix and mistakes (every "done" model). */
+  errors?: ErrorSummary;
 }
 
 export interface SearchPayload {
@@ -179,7 +181,8 @@ export function isModelResult(x: unknown): x is ModelResult {
     optional(x.cvF1Std, isNum) &&
     optional(x.trainF1, isScore) &&
     optional(x.overfitGap, isNum) &&
-    optional(x.fitSeconds, (v) => isNum(v) && v >= 0);
+    optional(x.fitSeconds, (v) => isNum(v) && v >= 0) &&
+    optional(x.errors, (v) => isErrorSummary(v) && v.modelId === x.modelId);
   // A finished model always has its scores; a skipped or failed one always says why.
   if (!base) return false;
   return x.status === "done" ? isScores(x.cv) && isScores(x.holdout) && isNum(x.overfitGap) : isStr(x.note);
@@ -298,6 +301,100 @@ export function isBoundaryPayload(x: unknown, points?: number): x is BoundaryPay
   if (!x.pointCorrect.every((c) => c === 0 || c === 1)) return false;
   if (points !== undefined && x.pointPred.length !== points) return false;
   return isScore(x.agreement) && isNum(x.ms) && x.ms >= 0;
+}
+
+// ---- Payloads (M6a): error explorer. Python: python/fathom/explain.py.
+
+export interface Contribution {
+  column: string;
+  /** Signed: positive pushed towards the predicted class. */
+  effect: number;
+  value: CellValue;
+}
+
+export type ExplainMethod = "linear_contribution" | "typical_value_swap";
+
+export interface Neighbour {
+  rowId: number;
+  distance: number;
+  actual: string;
+  predicted: string;
+  /** PCA coordinates (the same PCA as the 3D view). */
+  pca: [number, number, number];
+  /** Original values of the columns that differ most from the explained row. */
+  values: Record<string, CellValue>;
+}
+
+export interface PredictRowPayload {
+  modelId: string;
+  rowId?: number;
+  predicted: string;
+  actual?: string;
+  proba?: Record<string, number>;
+  neighbours: Neighbour[];
+  neighbourSummary: string;
+  contributions: Contribution[];
+  method: ExplainMethod;
+  methodLabel: string;
+  globalImportance?: { column: string; mean: number; std: number }[];
+  /** Added in M6a: the explained row's PCA position (it may not be among the drawn rows). */
+  rowPca: [number, number, number];
+  /** Added in M6a: the original values the explanation used. */
+  rowValues: Record<string, CellValue>;
+  ms: number;
+}
+
+/** Attached as ModelResult.errors to every "done" model. */
+export interface ErrorSummary {
+  modelId: string;
+  classes: string[];
+  /** [actual][predicted], holdout rows. */
+  confusion: number[][];
+  /** Holdout mistakes, most confident first (at most 200). */
+  mistakes: { rowId: number; actual: string; predicted: string; confidence: number }[];
+}
+
+export function isErrorSummary(x: unknown): x is ErrorSummary {
+  if (!isRecord(x) || !isStr(x.modelId)) return false;
+  if (!Array.isArray(x.classes) || !x.classes.every(isStr)) return false;
+  const k = x.classes.length;
+  if (!Array.isArray(x.confusion) || x.confusion.length !== k) return false;
+  if (!x.confusion.every((r) => Array.isArray(r) && r.length === k && r.every(isCount))) return false;
+  return (
+    Array.isArray(x.mistakes) &&
+    x.mistakes.every(
+      (m) => isRecord(m) && isCount(m.rowId) && isStr(m.actual) && isStr(m.predicted) && m.actual !== m.predicted && isScore(m.confidence),
+    )
+  );
+}
+
+const isCellRecord = (x: unknown): x is Record<string, CellValue> => isRecord(x) && Object.values(x).every(isCell);
+
+function isNeighbour(x: unknown): x is Neighbour {
+  return (
+    isRecord(x) &&
+    isCount(x.rowId) &&
+    isNum(x.distance) &&
+    x.distance >= 0 &&
+    isStr(x.actual) &&
+    isStr(x.predicted) &&
+    isTriple(x.pca) &&
+    isCellRecord(x.values)
+  );
+}
+
+export function isPredictRowPayload(x: unknown): x is PredictRowPayload {
+  if (!isRecord(x)) return false;
+  if (!isStr(x.modelId) || !isStr(x.predicted) || !optional(x.rowId, isCount) || !optional(x.actual, isStr)) return false;
+  if (x.proba !== undefined && !(isRecord(x.proba) && Object.values(x.proba).every(isScore))) return false;
+  if (!Array.isArray(x.neighbours) || !x.neighbours.every(isNeighbour) || !isStr(x.neighbourSummary)) return false;
+  if (!Array.isArray(x.contributions)) return false;
+  if (!x.contributions.every((c) => isRecord(c) && isStr(c.column) && isNum(c.effect) && isCell(c.value))) return false;
+  if (x.method !== "linear_contribution" && x.method !== "typical_value_swap") return false;
+  if (!isStr(x.methodLabel)) return false;
+  const gi = x.globalImportance;
+  if (gi !== undefined && !(Array.isArray(gi) && gi.every((g) => isRecord(g) && isStr(g.column) && isNum(g.mean) && isNum(g.std)))) return false;
+  return isTriple(x.rowPca) && isCellRecord(x.rowValues) && isNum(x.ms) && x.ms >= 0;
 }
 
 /**

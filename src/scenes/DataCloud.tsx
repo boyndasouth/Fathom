@@ -18,9 +18,13 @@ import {
   type ClassGroup,
 } from "../data/cloud";
 import { devNoWebgl, devShowFps } from "../data/devFlags";
+import { mistakeList, neighbourPoints, pointFor, rowIndexMap, type MistakeEntry } from "../data/errors";
 import { useStore } from "../state/store";
-import type { ProjectPayload } from "../worker/protocol";
+import ErrorPanel from "../ui/ErrorPanel";
+import type { CellValue, ProjectPayload } from "../worker/protocol";
 import { BoundaryCells, BoundaryControls, MistakeHalos } from "./Boundaries";
+import { NeighbourLinks } from "./ErrorExplorer";
+import { useErrorExplorer } from "./useErrorExplorer";
 import { useBoundaries } from "./useBoundaries";
 
 export type CloudView = "pca" | "umap";
@@ -516,7 +520,43 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
   const radius = pointRadius(count);
 
   const onHover = useCallback((h: Hover | null) => setHover(h), []);
-  const onPick = useCallback((i: number | null) => setPinned(i), []);
+  // Error explorer (M6a): a click on a glowing point (a row the boundary's model gets wrong) explains it.
+  const ex = useErrorExplorer();
+  const where = useMemo(() => rowIndexMap(pca.rowIds), [pca.rowIds]);
+  const valuesOf = useCallback(
+    (i: number): Record<string, CellValue> => Object.fromEntries(Object.entries(pca.rows).map(([c, col]) => [c, col[i]])),
+    [pca.rows],
+  );
+  const exModel = b.models.find((m) => m.modelId === b.modelId);
+  const exPoints = pred && pred.modelId === b.modelId ? pred : null;
+  const mistakes = useMemo(() => mistakeList(exModel?.errors, pca, exPoints), [exModel, pca, exPoints]);
+  const exOpen = ex.open;
+  const onPick = useCallback(
+    (i: number | null) => {
+      setPinned(i);
+      if (i === null || !pred || pred.pointCorrect[i] !== 0) return;
+      exOpen({ modelId: pred.modelId, rowId: pca.rowIds[i], index: i, seen: pca.split[i] === "train" }, valuesOf(i));
+    },
+    [pred, pca.rowIds, pca.split, exOpen, valuesOf],
+  );
+  const openMistake = useCallback(
+    (m: MistakeEntry) => {
+      if (!b.modelId) return;
+      const drawn = m.index !== null && m.index < count ? m.index : null;
+      setPinned(drawn);
+      exOpen({ modelId: b.modelId, rowId: m.rowId, index: m.index, seen: m.seen }, m.index !== null ? valuesOf(m.index) : undefined);
+    },
+    [b.modelId, count, exOpen, valuesOf],
+  );
+  const links = useMemo(() => {
+    if (ex.state.kind !== "done" || active !== "pca") return null;
+    const p = ex.state.payload;
+    return {
+      origin: pointFor(p.rowId, p.rowPca, where, positions, count, center, scale),
+      targets: neighbourPoints(p.neighbours, where, positions, count, center, scale),
+    };
+  }, [ex.state, active, where, positions, count, center, scale]);
+  const labelOf = useCallback((id: string) => b.models.find((m) => m.modelId === id)?.label ?? id, [b.models]);
   const toggle = useCallback(
     (name: string) =>
       setHidden((prev) => {
@@ -663,6 +703,7 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
               {active === "pca" && <Axes labelRefs={axisLabelRefs} />}
               {pred && <BoundaryCells key={pred.gridSize} payload={pred} mode={b.mode} classColors={classColors} center={center} scale={scale} />}
               {pred && <MistakeHalos positions={positions} wrong={wrong} radius={radius} />}
+              {links && <NeighbourLinks origin={links.origin} targets={links.targets} radius={radius} />}
               <Picker positions={positions} visible={visible} onHover={onHover} onPick={onPick} />
               <OrbitControls makeDefault enableDamping={false} />
               {showFps && <FpsCounter target={fpsRef} />}
@@ -676,6 +717,24 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
             {overlays}
           </div>
         </SceneBoundary>
+      )}
+      {ex.state.kind === "done" && (
+        <p className="hint">
+          {active === "pca"
+            ? "White lines join the explained row to its 5 most similar training rows; faint outlines mark rows that aren't among the drawn points. Similar in all columns; they may look far apart in this 3D squeeze."
+            : "Lines to the similar rows are drawn in the PCA view only."}
+        </p>
+      )}
+      {b.models.length > 0 && (
+        <ErrorPanel
+          explorer={ex}
+          list={mistakes}
+          errors={exModel?.errors}
+          modelId={b.modelId}
+          labelOf={labelOf}
+          boundaryOn={exPoints !== null}
+          onOpen={openMistake}
+        />
       )}
     </div>
   );

@@ -5,7 +5,9 @@
 cloned for each fold, so preprocessing is fitted on training folds only. The final refit of each model
 is Pipeline([("prep", shared), ("est", estimator)]), where `shared` is the preprocessor fitted once on
 the whole training split (`preprocess.fitted_preprocessor`), the same one the PCA view uses (M5).
-The holdout split is never used to fit anything.
+The holdout split is never used to fit anything. Every finished model also carries `errors`
+(explain.error_summary: holdout confusion matrix and mistakes), so the error explorer works without
+the decision boundaries.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.tree import DecisionTreeClassifier
 
+from .explain import error_summary
 from .preflight import labels
 from .preprocess import fitted_preprocessor
 
@@ -226,6 +229,8 @@ def run_search(state: dict, models: list[str], cv_folds: int, budget_seconds: fl
     rows = search_rows(np.asarray(train_idx), y_all, seed)
     X, y = X_all.iloc[rows], y_all[rows]
     X_hold, y_hold = X_all.iloc[np.asarray(test_idx)], y_all[np.asarray(test_idx)]
+    source = state.get("source_rows")
+    hold_ids = (np.asarray(source) if source is not None else np.arange(len(df)))[np.asarray(test_idx)] + 1
 
     counts = pd.Series(y).value_counts()
     if len(counts) < 2:
@@ -304,6 +309,7 @@ def run_search(state: dict, models: list[str], cv_folds: int, budget_seconds: fl
                           cvF1Std=round(float(np.std([f["f1"] for f in fold_scores])), 6),
                           trainF1=round(tf1, 6), overfitGap=round(tf1 - cv["f1"], 6),
                           holdout=_round(score(final, X_hold, y_hold)),
+                          errors=error_summary(family, final, X_hold, y_hold, hold_ids),
                           fitSeconds=round(clock() - m0, 3))
         except Exception as e:  # one family failing must not stop the others
             units_done = len(results) * (folds_used + 1) + folds_used + 1

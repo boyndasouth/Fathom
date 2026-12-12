@@ -72,3 +72,30 @@ Main app, fresh profile, until the "Python ready" line appears: **19.6 s** and *
    - run the search on a stratified subsample (for example 10k rows), then refit the winner;
    - set a default `budgetSeconds`;
    - use fewer trees during the search.
+
+## M4 measurements: 3D data cloud (seed 42)
+
+Measured on the builder's laptop with headless Chrome (new headless mode) on the real GPU: WebGL renderer `ANGLE (Intel, Intel(R) Iris(R) Xe Graphics, Direct3D11)`, driven over the DevTools protocol by a throwaway script, dev server, `?fps=1`. Window 1280 px wide, device pixel ratio 1. Frames per second are frames actually drawn while the view is dragged continuously; the display caps them at 60.
+
+| Scene | Points | fps while orbiting | fps when idle |
+|---|---|---|---|
+| Titanic-style fixture, PCA view | 900 | 54–58 | 0 (on-demand rendering) |
+| 400k file → 50k sample, PCA view | 20,000 | 59–60 | 0 |
+| Same, UMAP view (capped) | 10,000 | 56–60 | 0 |
+
+**UMAP-js layout time** (25 features, `nNeighbors` 15, `nComponents` 3, default epoch counts):
+
+| Points | Node 24 (same V8 engine) | Browser worker |
+|---|---|---|
+| 900 | 2.2 s | 2.1 s |
+| 10,000 | 17.0–17.7 s | 21.1 s |
+| 20,000 | 40.6–44.1 s | not run (over the limit) |
+
+**Decision:** 20k points take more than 30 s, so UMAP is capped at **10,000 points** (`UMAP_MAX_POINTS` in `src/data/cloud.ts`), and the UI says "UMAP shows 10,000 of N points". The PCA view still shows up to 20,000.
+
+**Other findings:**
+1. UMAP-js's `fitAsync` waits for a `setTimeout` after every epoch. On Windows that costs about 11 ms per epoch (900 points: 7.8 s with `fitAsync` vs 2.2 s with a plain `step()` loop). The UMAP worker therefore uses `initializeFit` + `step()`, which gives the same result. A dedicated worker never needs to yield; cancelling terminates it.
+2. drei's `<Html>` labels crashed React 19 (`removeChild … not a child of this node`) when they unmounted on a PCA ↔ UMAP switch. The axis labels are now plain DOM elements, moved to the projected axis ends on each drawn frame.
+3. Same CSV + seed → same cloud: two separate page loads gave identical cloud check codes (Titanic: PCA `07e5ed55`, UMAP `769cb67a`).
+4. Python `project()` on the 50k sample (desktop Python): about 0.5 s for PCA and 1.1 s for the UMAP input. The PCA payload's JSON part (labels, splits, original values) is about 2.9 MB for 20,000 rows × 14 columns.
+5. Budget-skip check (`?searchBudget=5`, 50k sample): the baseline finished, and logistic regression, decision tree and gradient boosting were skipped after their first fold, each with its note. Random forest was skipped before it started ("the time budget was used up").

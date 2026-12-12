@@ -1,7 +1,8 @@
-"""The functions the Pyodide worker calls. Each returns a JSON string.
+"""The functions the Pyodide worker calls. Each returns a JSON string (`project` also returns bytes).
 
-State (the DataFrame, target, seed, holdout split, preprocessing plan, preflight findings and
-fitted models) lives in this module between calls, so later steps reuse the same split and plan.
+State (the DataFrame, target, seed, holdout split, preprocessing plan, preflight findings, fitted
+models and the fitted projection) lives in this module between calls, so later steps reuse the same
+split and plan.
 """
 
 from __future__ import annotations
@@ -10,10 +11,13 @@ import io
 import json
 import time
 
+import numpy as np
 import pandas as pd
 
 from .preflight import make_holdout_split, run_preflight
 from .preprocess import plan_preprocessing
+from .project import ProjectError
+from .project import project as run_project
 from .search import SearchError, run_search
 
 
@@ -37,11 +41,14 @@ def load_csv(csv_text: str, target: str, seed: int) -> str:
     if target not in df.columns:
         raise FathomError(f'The target column "{target}" was not found in the CSV.')
     missing_target = int(df[target].isna().sum())
-    df = df[df[target].notna()].reset_index(drop=True)
+    keep = df[target].notna().to_numpy()
+    df = df[keep].reset_index(drop=True)
     if len(df) < 2:
         raise FathomError("Fewer than 2 rows have a value in the target column.")
     seed = int(seed)
-    STATE.update(df=df, target=target, seed=seed, split=make_holdout_split(df[target], seed))
+    # source_rows: each kept row's position among the CSV's data rows, so the cloud can name it.
+    STATE.update(df=df, target=target, seed=seed, split=make_holdout_split(df[target], seed),
+                 source_rows=np.flatnonzero(keep))
     return _json({"rows": int(len(df)), "columns": int(df.shape[1]), "droppedMissingTarget": missing_target})
 
 
@@ -56,6 +63,7 @@ def preflight(progress=None) -> str:
     STATE["transformer"] = transformer
     STATE["findings"] = findings
     STATE.pop("models", None)
+    STATE.pop("projection", None)
     ms = (time.perf_counter() - t0) * 1000
     return _json({"findings": findings, "columns": columns, "rows": int(len(df)), "ms": round(ms, 1)})
 
@@ -75,3 +83,16 @@ def search(models_json: str, cv_folds: int, budget_seconds: float, progress=None
     except SearchError as e:
         raise FathomError(str(e)) from e
     return _json(payload)
+
+
+def project(method: str, dims: int = 3):
+    """Returns (json, bytes): the ProjectPayload without `values`, and `values` as raw float32 bytes.
+
+    The worker turns the bytes into a Float32Array and transfers it, instead of sending nested lists.
+    """
+    try:
+        payload = run_project(STATE, str(method), int(dims))
+    except ProjectError as e:
+        raise FathomError(str(e)) from e
+    values = payload.pop("values")
+    return _json(payload), values.tobytes()

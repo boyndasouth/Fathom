@@ -108,11 +108,13 @@ fathom/
   src/
     worker/
       pyodide.worker.ts
+      umap.worker.ts    # UMAP-js layout for the display-only view (M4)
       protocol.ts       # also holds payload types (LoadCsvResult, PreflightPayload, SearchPayload, ...)
       client.ts         # owns the worker, watchdog/stall handling
     data/
       duckdb.ts
       profile.ts
+      cloud.ts          # pure helpers for the data cloud (normalise, palette, picking)
     state/
       store.ts
     scenes/
@@ -125,6 +127,7 @@ fathom/
       Dropzone.tsx
       TargetPicker.tsx
       PreflightPanel.tsx
+      ExplorePanel.tsx  # "Explore your data": fetches projections, hosts DataCloud
       Leaderboard.tsx
       ExportPanel.tsx
       Tour.tsx

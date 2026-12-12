@@ -85,3 +85,40 @@ tr.model-skipped_budget td, tr.model-skipped_budget th, tr.model-failed td, tr.m
 .model-note { font-style: italic; }
 .badge-warn { background: #d69e2e; color: #1d2430; white-space: normal; display: inline-block; }
 .too-good { margin: 12px 0; }
+
+/* M4: 3D data cloud */
+.explore-panel { margin: 24px 0; }
+.cloud { margin-top: 8px; }
+.cloud-toolbar p { margin: 6px 0; }
+.view-toggle { display: flex; flex-wrap: wrap; align-items: center; gap: 0; }
+.view-toggle button { margin: 0; border: 1px solid rgba(127, 127, 127, 0.5); background: transparent; color: inherit; }
+.view-toggle button:first-child { border-radius: 6px 0 0 6px; }
+.view-toggle button:nth-child(2) { border-radius: 0 6px 6px 0; border-left: 0; }
+.view-toggle button.view-on { background: #3b82f6; color: white; border-color: #3b82f6; }
+.view-toggle button:disabled { opacity: 0.5; cursor: not-allowed; }
+.view-toggle .info { border: 0; margin-left: 6px; font-size: 1.1rem; padding: 2px 6px; }
+.view-info { max-width: 70ch; }
+.sample-note { font-style: italic; }
+.cloud-stage { position: relative; border-radius: 10px; overflow: hidden; background: #20242c; color: #e6e9ef; }
+.cloud-stage canvas { display: block; touch-action: none; }
+.cloud-legend { position: absolute; top: 10px; left: 10px; background: rgba(20, 23, 29, 0.85); border-radius: 8px; padding: 8px 10px; font-size: 0.85rem; max-width: 260px; }
+.cloud-legend ul { list-style: none; margin: 0; padding: 0; }
+.cloud-legend button { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 3px 4px; border: 0; background: transparent; color: inherit; text-align: left; }
+.cloud-legend button:hover { background: rgba(255, 255, 255, 0.08); }
+.cloud-legend .legend-off { opacity: 0.4; text-decoration: line-through; }
+.legend-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.legend-count { font-variant-numeric: tabular-nums; opacity: 0.8; }
+.legend-total { margin-top: 6px; font-size: 0.75rem; opacity: 0.7; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; vertical-align: baseline; }
+.cloud-tooltip { position: absolute; pointer-events: none; background: rgba(20, 23, 29, 0.92); color: #e6e9ef; padding: 3px 8px; border-radius: 6px; font-size: 0.8rem; white-space: nowrap; }
+.cloud-row { position: absolute; top: 10px; right: 10px; bottom: 10px; width: 300px; overflow-y: auto; background: rgba(20, 23, 29, 0.94); border-radius: 8px; padding: 10px 12px; font-size: 0.85rem; }
+.cloud-row header { display: flex; justify-content: space-between; align-items: center; }
+.cloud-row .close { margin: 0; padding: 0 8px; border: 0; background: transparent; color: inherit; font-size: 1.2rem; }
+.cloud-row p { margin: 6px 0; }
+.cloud-row table.columns th, .cloud-row table.columns td { padding: 3px 6px; }
+.cloud-row .split-holdout { color: #f0b429; }
+.cloud-fps { position: absolute; bottom: 10px; left: 10px; font-family: ui-monospace, Consolas, monospace; background: rgba(0, 0, 0, 0.6); padding: 2px 8px; border-radius: 4px; }
+.axis-label { position: absolute; top: 0; left: 0; color: #c9d1dd; font-size: 0.75rem; white-space: nowrap; pointer-events: none; user-select: none; }
+.flat-axis { position: absolute; font-size: 0.75rem; color: #c9d1dd; pointer-events: none; }
+.flat-axis-x { bottom: 8px; right: 16px; }
+.flat-axis-y { top: 8px; left: 50%; transform: translateX(8px); }

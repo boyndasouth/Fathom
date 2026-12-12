@@ -2,6 +2,7 @@
 import { useStore } from "../state/store";
 import { newJobId, runSearchJob } from "../worker/client";
 import { isSearchPayload, type SearchFamily } from "../worker/protocol";
+import { devSearchBudget } from "./devFlags";
 import { searchCheckCode } from "./leaderboard";
 
 export async function runSearch(models: SearchFamily[], cvFolds: number, budgetSeconds: number): Promise<void> {
@@ -14,6 +15,11 @@ export async function runSearch(models: SearchFamily[], cvFolds: number, budgetS
     const s = useStore.getState().search;
     return s.kind === "running" && s.startedAt === startedAt;
   };
+  const forced = devSearchBudget();
+  if (forced !== null) {
+    console.info(`[fathom] dev override: search budget ${forced} s instead of ${budgetSeconds} s (?searchBudget)`);
+    budgetSeconds = forced;
+  }
   setSearch({ kind: "running", stage: "Starting", pct: 0, partials: [], startedAt, cvFolds });
   try {
     const payload = await runSearchJob(

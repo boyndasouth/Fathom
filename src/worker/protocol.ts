@@ -203,6 +203,55 @@ export function isSearchPayload(x: unknown): x is SearchPayload {
   );
 }
 
+// ---- Payloads (M4): projections for the 3D data cloud. Python: python/fathom/project.py.
+
+export type ProjectMethod = Extract<Req, { type: "project" }>["method"];
+export type RowSplit = "train" | "holdout";
+export type CellValue = string | number | null;
+
+export interface ProjectPayload {
+  method: ProjectMethod;
+  /** Display rows (at most 20,000). */
+  n: number;
+  totalRows: number;
+  sampled: boolean;
+  /** 3 for pca; the feature width for umap. */
+  dims: number;
+  /** pca: xyz × n; umap: the feature matrix (n × dims) for UMAP-js. Row-major. */
+  values: Float32Array;
+  /** pca only, length 3: share of the spread each axis keeps. */
+  explainedVariance?: number[];
+  labels: string[];
+  classes: string[];
+  split: RowSplit[];
+  /** Data row in the CSV Python received, counted from 1 (header not counted). */
+  rowIds: number[];
+  /** Original values, column by column. */
+  rows: Record<string, CellValue[]>;
+}
+
+const isCell = (v: unknown): v is CellValue => v === null || isStr(v) || isNum(v);
+
+export function isProjectPayload(x: unknown): x is ProjectPayload {
+  if (!isRecord(x)) return false;
+  if (x.method !== "pca" && x.method !== "umap") return false;
+  if (!isCount(x.n) || !isCount(x.totalRows) || x.n > x.totalRows || typeof x.sampled !== "boolean") return false;
+  if (!isCount(x.dims) || x.dims < 1 || (x.method === "pca" && x.dims !== 3)) return false;
+  const n = x.n;
+  if (!(x.values instanceof Float32Array) || x.values.length !== n * x.dims) return false;
+  if (x.method === "pca") {
+    const ev = x.explainedVariance;
+    if (!Array.isArray(ev) || ev.length !== 3 || !ev.every(isScore)) return false;
+  } else if (x.explainedVariance !== undefined) return false;
+  if (!Array.isArray(x.classes) || !x.classes.every(isStr)) return false;
+  const classes = new Set(x.classes);
+  if (!Array.isArray(x.labels) || x.labels.length !== n || !x.labels.every((l) => isStr(l) && classes.has(l))) return false;
+  if (!Array.isArray(x.split) || x.split.length !== n || !x.split.every((s) => s === "train" || s === "holdout")) return false;
+  if (!Array.isArray(x.rowIds) || x.rowIds.length !== n || !x.rowIds.every(isCount)) return false;
+  if (!isRecord(x.rows)) return false;
+  return Object.values(x.rows).every((col) => Array.isArray(col) && col.length === n && col.every(isCell));
+}
+
 /**
  * Turn a Pyodide PythonError message (a whole traceback) into one short readable line.
  * Our own FathomError messages are written for beginners and are shown as they are.

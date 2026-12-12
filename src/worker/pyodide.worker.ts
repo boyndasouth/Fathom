@@ -1,6 +1,6 @@
 // Production Pyodide worker: loads Python, writes Fathom's own .py modules into the
-// Pyodide filesystem, and answers `loadCsv`, `preflight` and `search`. Later requests
-// (project, ...) reply with an `error` until their milestone lands.
+// Pyodide filesystem, and answers `loadCsv`, `preflight`, `search` and `project`. Later
+// requests (boundary, ...) reply with an `error` until their milestone lands.
 import { shortPythonError, type Evt, type JobId, type Req } from "./protocol";
 import { PYODIDE_INDEX_URL } from "./pyodideVersion";
 import { importPyodide, type PyModule, type PyodideInterface } from "./pyodideTypes";
@@ -64,6 +64,48 @@ async function init(): Promise<void> {
   post({ type: "ready", pyodideVersion: py.version, sklearnVersion });
 }
 
+/** The parts of a Python object proxy that `project` needs (a tuple and the bytes inside it). */
+interface PyProxyLike {
+  get(i: number): unknown;
+  toJs(): unknown;
+  destroy(): void;
+}
+
+/**
+ * `project`: Python returns (json, bytes). The bytes become a Float32Array that is transferred
+ * (not copied, not sent as nested lists) along with the rest of the payload.
+ */
+async function runProject(id: JobId, method: "pca" | "umap", dims: number): Promise<void> {
+  try {
+    if (initPromise) await initPromise;
+    if (!pyodide || !api) throw new Error("Python isn't ready yet. Wait for it to finish loading.");
+    const res = api.project(method, dims) as PyProxyLike;
+    let json: string;
+    let bytes: Uint8Array;
+    try {
+      json = String(res.get(0));
+      const raw = res.get(1) as PyProxyLike;
+      try {
+        bytes = raw.toJs() as Uint8Array;
+      } finally {
+        raw.destroy();
+      }
+    } finally {
+      res.destroy();
+    }
+    // Copy into a fresh, 4-byte-aligned buffer we own, then hand it over.
+    const values = new Float32Array(bytes.byteLength / 4);
+    new Uint8Array(values.buffer).set(bytes);
+    const payload = { ...(JSON.parse(json) as Record<string, unknown>), values };
+    const evt: Evt = { type: "result", id, payload };
+    self.postMessage(evt, { transfer: [values.buffer] });
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : String(err);
+    console.error(`[fathom worker] job ${id} failed`, err);
+    post({ type: "error", id, message: shortPythonError(raw) });
+  }
+}
+
 /** Run one Python call that returns a JSON string, and post `result` or a short `error`. */
 async function runJob(id: JobId, call: (api: PyModule) => unknown): Promise<void> {
   try {
@@ -102,6 +144,9 @@ self.onmessage = (e: MessageEvent<Req>) => {
           progress(req.id, stage, pct, typeof json === "string" ? (JSON.parse(json) as unknown) : undefined),
         ),
       );
+      return;
+    case "project":
+      void runProject(req.id, req.method, req.dims);
       return;
     default:
       post({ type: "error", id: req.id, message: `"${req.type}" is not implemented yet.` });

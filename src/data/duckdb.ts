@@ -42,10 +42,16 @@ async function fetchOk(url: string): Promise<Response> {
   return res;
 }
 
-/** Download a bundle's parts and join them into one .wasm blob (checked against its recorded size). */
+/**
+ * Download a bundle's parts and join them into one .wasm blob (checked against its recorded size).
+ * Each part is read as bytes, not with `response.blob()`: Chrome and Edge keep a large response blob
+ * in their own disk-backed blob store, which refuses it when the disk is nearly full, and the fetch
+ * then fails with a bare "Failed to fetch" (seen with ~3.6 GB free on a 238 GB drive; the server
+ * sent the files in full). Reading bytes keeps the parts in memory, which works in that state.
+ */
 async function joinedWasm(files: DuckDbFiles, which: "eh" | "mvp"): Promise<Blob> {
   const b = files.bundles[which];
-  const parts = await Promise.all(b.parts.map(async (p) => (await fetchOk(`${DUCKDB_BASE}${p}`)).blob()));
+  const parts = await Promise.all(b.parts.map(async (p) => (await fetchOk(`${DUCKDB_BASE}${p}`)).arrayBuffer()));
   const blob = new Blob(parts, { type: "application/wasm" });
   if (blob.size !== b.bytes) throw new Error(`DuckDB's engine file is incomplete (${blob.size} of ${b.bytes} bytes).`);
   return blob;

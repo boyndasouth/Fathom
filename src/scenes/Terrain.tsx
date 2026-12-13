@@ -256,7 +256,7 @@ export default function Terrain({ x, y, trials, total }: TerrainProps) {
           frameloop="demand"
           dpr={[1, 1.5]}
           camera={{ position: [1.3, 1.05, 1.45], fov: 45, near: 0.01, far: 20 }}
-          style={{ height: CANVAS_HEIGHT, background: "#20242c" }}
+          style={{ height: CANVAS_HEIGHT, background: "transparent" }}
           gl={{ antialias: true, powerPreference: "default" }}
         >
           <ambientLight intensity={1.3} />

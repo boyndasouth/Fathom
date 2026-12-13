@@ -106,7 +106,7 @@ function Explorer() {
     else if (training) blocked = "Wait for training or tuning to finish (Python is busy).";
     return (
       <>
-        <button type="button" disabled={blocked !== null} onClick={() => void open()}>
+        <button type="button" className="primary" disabled={blocked !== null} onClick={() => void open()}>
           Explore your data
         </button>
         {blocked && <span className="hint">{blocked}</span>}

@@ -1,6 +1,8 @@
 // M4: the user's own rows as an explorable 3D point cloud.
 // One InstancedMesh, rendered on demand (no frames unless the view changes), dpr capped at 1.5.
 // Picking is done in screen space on pointer events only (throttled to ~30 Hz), never per frame.
+// M9b: a sonar ping reveals the points, a pulse marks each finished model (Sonar.tsx), and the stage
+// can open full-screen. Both animations are short and stop; then the scene draws only on change.
 import { OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -21,7 +23,11 @@ import { devNoWebgl, devShowFps } from "../data/devFlags";
 import { joinText, NO_WEBGL } from "../ui/errorText";
 import { mistakeList, neighbourPoints, pointFor, rowIndexMap, type MistakeEntry } from "../data/errors";
 import { useStore } from "../state/store";
+import { maxDistance } from "../data/sonar";
 import ErrorPanel from "../ui/ErrorPanel";
+import { useTour } from "../ui/tourState";
+import Sonar from "./Sonar";
+import { createSonarUniforms, withSonar, type SonarUniforms } from "./sonarShader";
 import TourCamera from "./TourCamera";
 import type { CellValue, ProjectPayload } from "../worker/protocol";
 import { BoundaryCells, BoundaryControls, MistakeHalos } from "./Boundaries";
@@ -83,17 +89,20 @@ interface Hover {
 
 // ---------------------------------------------------------------- 3D parts (inside <Canvas>)
 
-function Points({ positions, count, colors, visible, radius }: {
+function Points({ positions, count, colors, visible, radius, sonar }: {
   positions: Float32Array;
   count: number;
   colors: THREE.Color[];
   visible: Uint8Array;
   radius: number;
+  sonar: SonarUniforms;
 }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const invalidate = useThree((s) => s.invalidate);
   const geometry = useMemo(() => new THREE.IcosahedronGeometry(1, 0), []);
   useEffect(() => () => geometry.dispose(), [geometry]);
+  const material = useMemo(() => withSonar(new THREE.MeshLambertMaterial(), sonar), [sonar]);
+  useEffect(() => () => material.dispose(), [material]);
 
   useLayoutEffect(() => {
     const mesh = ref.current;
@@ -117,9 +126,7 @@ function Points({ positions, count, colors, visible, radius }: {
   }, [colors, count, invalidate]);
 
   return (
-    <instancedMesh ref={ref} args={[geometry, undefined, count]} frustumCulled={false}>
-      <meshLambertMaterial />
-    </instancedMesh>
+    <instancedMesh ref={ref} args={[geometry, material, count]} frustumCulled={false} />
   );
 }
 
@@ -279,8 +286,7 @@ function FlatScatter({ positions, count, colors, visible, onHover, onPick, hover
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#20242c";
-    ctx.fillRect(0, 0, width, height);
+    ctx.clearRect(0, 0, width, height); // the stage's own background (index.css) shows through
     ctx.strokeStyle = "#7a8394";
     ctx.beginPath();
     ctx.moveTo(20, height / 2);
@@ -492,6 +498,10 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
   const [hover, setHover] = useState<Hover | null>(null);
   const [pinned, setPinned] = useState<number | null>(null);
   const [showInfo, setShowInfo] = useState(false);
+  const [full, setFull] = useState(false);
+  const fullBtnRef = useRef<HTMLButtonElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const sonar = useMemo(() => createSonarUniforms(), []);
 
   const active: CloudView = webgl && view === "umap" && umap.kind === "done" ? "umap" : "pca";
   const count = active === "umap" && umap.kind === "done" ? umap.n : pca.n;
@@ -532,6 +542,44 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
   }, [visible, count]);
   const modelLabel = b.models.find((m) => m.modelId === pred?.modelId)?.label ?? "";
   const radius = pointRadius(count);
+  const cloudRadius = useMemo(() => maxDistance(positions, count), [positions, count]);
+
+  // M9b: one pulse each time a model finishes training while the cloud is open.
+  const finished = useStore((s) => (s.search.kind === "running" ? s.search.partials.length : -1));
+  const [pulseKey, setPulseKey] = useState(0);
+  const lastFinished = useRef(finished);
+  useEffect(() => {
+    if (finished > 0 && finished > lastFinished.current) setPulseKey((k) => k + 1);
+    lastFinished.current = finished;
+  }, [finished]);
+
+  // M9b: full-screen view. Esc or Close exits; starting the tour exits; page scroll is locked meanwhile
+  // (the page keeps its scroll position); focus moves to Close and back to the button afterwards.
+  useEffect(() => {
+    if (!full) return;
+    const html = document.documentElement;
+    const prevOverflow = html.style.overflow;
+    html.style.overflow = "hidden";
+    closeBtnRef.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFull(false);
+    };
+    window.addEventListener("keydown", onKey);
+    const unsubscribe = useTour.subscribe((t) => {
+      if (t.open) setFull(false);
+    });
+    return () => {
+      html.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+      unsubscribe();
+    };
+  }, [full]);
+  // Back from full screen: focus the button that opened it (it is only on the page again now).
+  const wasFull = useRef(false);
+  useEffect(() => {
+    if (wasFull.current && !full) fullBtnRef.current?.focus({ preventScroll: true });
+    wasFull.current = full;
+  }, [full]);
 
   const onHover = useCallback((h: Hover | null) => setHover(h), []);
   // Error explorer (M6a): a click on a glowing point (a row the boundary's model gets wrong) explains it.
@@ -643,6 +691,27 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
     </>
   );
 
+  const viewToggle = (
+    <div className="view-toggle" role="radiogroup" aria-label="Projection">
+      {(["pca", "umap"] as const).map((v) => (
+        <button
+          key={v}
+          type="button"
+          role="radio"
+          aria-checked={view === v}
+          className={view === v ? "view-on" : undefined}
+          disabled={!webgl && v === "umap"}
+          onClick={() => onView(v)}
+        >
+          {VIEW_LABEL[v]}
+        </button>
+      ))}
+      <button type="button" className="info" aria-expanded={showInfo} aria-label="What is the difference?" title={VIEW_INFO} onClick={() => setShowInfo((s) => !s)}>
+        ⓘ
+      </button>
+    </div>
+  );
+
   const flat = (reason: string) => (
     <>
       <p className="notice notice-warn">{reason} Showing a flat chart of the first two PCA directions instead, with the same colours.</p>
@@ -667,24 +736,8 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
   return (
     <div className="cloud">
       <div className="cloud-toolbar">
-        <div className="view-toggle" role="radiogroup" aria-label="Projection">
-          {(["pca", "umap"] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              role="radio"
-              aria-checked={view === v}
-              className={view === v ? "view-on" : undefined}
-              disabled={!webgl && v === "umap"}
-              onClick={() => onView(v)}
-            >
-              {VIEW_LABEL[v]}
-            </button>
-          ))}
-          <button type="button" className="info" aria-expanded={showInfo} aria-label="What is the difference?" title={VIEW_INFO} onClick={() => setShowInfo((s) => !s)}>
-            ⓘ
-          </button>
-        </div>
+        {/* Hidden (not removed) while full-screen, so the page under it keeps its layout. */}
+        <div style={full ? { visibility: "hidden" } : undefined}>{viewToggle}</div>
         {showInfo && <p className="hint view-info">{VIEW_INFO}</p>}
         {view === "pca" || !webgl ? (
           <p className="hint">
@@ -722,17 +775,23 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
         flat(devNoWebgl() ? `3D is switched off for testing (?nowebgl=1). ${joinText(NO_WEBGL)}` : joinText(NO_WEBGL))
       ) : (
         <SceneBoundary fallback={(msg) => flat(`3D drawing failed to start (${msg}).`)}>
-          <div className="cloud-stage">
+          <div
+            className={full ? "cloud-stage cloud-full" : "cloud-stage"}
+            role={full ? "dialog" : undefined}
+            aria-modal={full ? true : undefined}
+            aria-label={full ? "3D view of your rows, full screen" : undefined}
+          >
             <Canvas
               frameloop="demand"
               dpr={[1, 1.5]}
               camera={{ position: [1.1, 0.75, 1.25], fov: 45, near: 0.01, far: 20 }}
-              style={{ height: CANVAS_HEIGHT, background: "#20242c" }}
+              style={{ height: full ? "100%" : CANVAS_HEIGHT, background: "transparent" }}
               gl={{ antialias: true, powerPreference: "default" }}
             >
               <ambientLight intensity={1.4} />
               <directionalLight position={[2, 3, 4]} intensity={1.6} />
-              <Points key={active} positions={positions} count={count} colors={colors} visible={visible} radius={radius} />
+              <Points key={active} positions={positions} count={count} colors={colors} visible={visible} radius={radius} sonar={sonar} />
+              <Sonar uniforms={sonar} pingKey={active} pulseKey={pulseKey} maxRadius={cloudRadius} />
               <Marker positions={positions} index={hoverHere?.index ?? null} radius={radius} color="#ffffff" />
               <Marker positions={positions} index={pinnedHere} radius={radius * 1.3} color="#ffffff" />
               {active === "pca" && <Axes labelRefs={axisLabelRefs} />}
@@ -752,6 +811,23 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
                 </span>
               ))}
             {overlays}
+            {full ? (
+              <div className="cloud-fullbar">
+                {viewToggle}
+                {view === "umap" && umap.kind === "running" && (
+                  <span className="hint" role="status">
+                    Laying out the UMAP view: {umap.pct.toFixed(0)}%
+                  </span>
+                )}
+                <button type="button" ref={closeBtnRef} onClick={() => setFull(false)}>
+                  Close full screen (Esc)
+                </button>
+              </div>
+            ) : (
+              <button type="button" ref={fullBtnRef} className="cloud-expand" onClick={() => setFull(true)}>
+                Full-screen view
+              </button>
+            )}
           </div>
         </SceneBoundary>
       )}

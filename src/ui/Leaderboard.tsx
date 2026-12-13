@@ -198,7 +198,7 @@ export default function Leaderboard() {
         </div>
         <p className="hint">Models that would go past the time budget are skipped, with a note saying so.</p>
       </fieldset>
-      <button type="button" disabled={blocked !== null || running} onClick={start}>
+      <button type="button" className="primary" disabled={blocked !== null || running} onClick={start}>
         {search.kind === "done" ? "Train again" : "Train models"}
       </button>
       {blocked && <span className="hint">{blocked}</span>}

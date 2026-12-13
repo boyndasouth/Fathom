@@ -90,7 +90,7 @@ export default function PreflightPanel() {
         Before training, Fathom looks for common mistakes: a column that gives away the answer, duplicate rows, ID
         columns, rare classes, and test rows that also appear in training. Nothing is changed; you get suggestions.
       </p>
-      <button type="button" disabled={blocked !== null || running} onClick={() => void runChecks()}>
+      <button type="button" className="primary" disabled={blocked !== null || running} onClick={() => void runChecks()}>
         {pf.kind === "done" ? "Check again" : "Check my data"}
       </button>
       {blocked && <span className="hint">{blocked}</span>}

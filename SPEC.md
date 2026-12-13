@@ -214,6 +214,13 @@ Each milestone ends with a working, demo-able state. Ask Claude for the prompt f
 
 **Acceptance:** a stranger can open the link and complete the flow without help; README is accurate and honest about limits.
 
+### M9: Visual redesign, "the dive" (post-ship, added by the builder)
+Added after M8b. Displaces no v1 feature; it risks the demo-ready state, so it is built on a branch and the README GIFs are re-recorded after it merges.
+- **M9a (layout and tokens):** the page becomes one descent. Stages sit at depths (Surface → Checks → Models → Explore → Take it home), a depth gauge on the left shows progress and jumps between stages, and the background darkens with depth. Design tokens, self-hosted fonts (precached for offline use), restyled panels and buttons. No changes to the 3D scenes.
+- **M9b (scenes):** the 3D view fills the screen at the Explore depth, with panels floating over it; the cloud reacts to checks and training; a sonar ping reveals the points on load. Effects stay cheap on Iris Xe and respect `prefers-reduced-motion`.
+
+**Acceptance:** the whole flow still works on both samples; tour steps still find their panels; "UMAP view (display only)" and "PCA view (used for boundaries)" labels stay visible; works offline after first load; no frame-rate drop in the 3D view.
+
 ## 6. Cut list (drop in this order if behind)
 1. TF.js neural net (`mlp_tfjs`).
 2. Hyperparameter terrain.

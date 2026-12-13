@@ -334,7 +334,7 @@ function Exporter({ models }: { models: ModelResult[] }) {
             ))}
           </select>
         </label>
-        <button type="button" disabled={blocked !== null || job.kind === "running"} onClick={() => void exportAndDownload()}>
+        <button type="button" className="primary" disabled={blocked !== null || job.kind === "running"} onClick={() => void exportAndDownload()}>
           Download model (.zip)
         </button>
         {blocked && <span className="hint">{blocked}</span>}

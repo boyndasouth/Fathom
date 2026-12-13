@@ -17,6 +17,8 @@ import { useOffline } from "./offline/offline";
 import LoadingPanel from "./ui/LoadingPanel";
 import Tour, { TourButton } from "./ui/Tour";
 import { capabilityProblem, duckdbError, joinText, pythonError } from "./ui/errorText";
+import DepthGauge from "./ui/DepthGauge";
+import DepthZone from "./ui/DepthZone";
 
 // Checked once: without WebAssembly or Web Workers nothing else can run.
 const CAPABILITY = capabilityProblem({
@@ -64,71 +66,98 @@ export default function App() {
   }, [status.kind]);
 
   return (
-    <main>
-      <UpdateBanner />
-      <h1>Fathom</h1>
-      <p className="tagline">
-        Don't just trust your model. Fathom it. <TourButton />
-      </p>
-      {CAPABILITY ? (
-        <p className="error" role="alert">
-          {joinText(CAPABILITY)}
-        </p>
-      ) : (
-        <div className={`status status-${status.kind}`} role="status" aria-live="polite">
-          {status.kind === "loading" && <LoadingPanel stage={status.stage} pct={status.pct ?? 0} elapsed={elapsed} />}
-          {status.kind === "ready" && (
-            <p>
-              Python ready (Pyodide {status.pyodideVersion}, scikit-learn {status.sklearnVersion}) in {elapsed.toFixed(1)} s
-            </p>
-          )}
-          {status.kind === "error" && (
-            <p className="error">
-              {joinText(pythonError(status.message, { online: navigator.onLine && devFail() !== "offline", cached, loading: true }))}{" "}
-              <button type="button" onClick={() => location.reload()}>
-                Reload
-              </button>
-            </p>
-          )}
-          {status.kind === "stalled" && (
-            <p>
-              Python is taking too long to load. This is usually a slow download.{" "}
-              <button type="button" onClick={() => startPython()}>
-                Try again
-              </button>
-              <span className="stage">Reloading the page also works.</span>
-            </p>
-          )}
-          <p className="stage">
-            {dbStatus.kind === "loading" && "Table engine (DuckDB) loading…"}
-            {dbStatus.kind === "ready" && "Table engine (DuckDB) ready"}
-            {dbStatus.kind === "error" && <span className="error">{joinText(duckdbError(dbStatus.message))}</span>}
+    <div className="dive">
+      <DepthGauge />
+      <main>
+        <UpdateBanner />
+        <header className="hero">
+          <h1>Fathom</h1>
+          <p className="tagline">
+            Don't just trust your model. Fathom it. <TourButton />
           </p>
-        </div>
-      )}
+          <p className="hero-note">Everything runs in this browser. Your data never leaves your device.</p>
+        </header>
+        <DepthZone id="surface">
+          {CAPABILITY ? (
+            <p className="error" role="alert">
+              {joinText(CAPABILITY)}
+            </p>
+          ) : (
+            <div className={`status status-${status.kind}`} role="status" aria-live="polite">
+              {status.kind === "loading" && (
+                <LoadingPanel stage={status.stage} pct={status.pct ?? 0} elapsed={elapsed} />
+              )}
+              {status.kind === "ready" && (
+                <p>
+                  Python ready (Pyodide {status.pyodideVersion}, scikit-learn {status.sklearnVersion}) in{" "}
+                  {elapsed.toFixed(1)} s
+                </p>
+              )}
+              {status.kind === "error" && (
+                <p className="error">
+                  {joinText(
+                    pythonError(status.message, {
+                      online: navigator.onLine && devFail() !== "offline",
+                      cached,
+                      loading: true,
+                    }),
+                  )}{" "}
+                  <button type="button" onClick={() => location.reload()}>
+                    Reload
+                  </button>
+                </p>
+              )}
+              {status.kind === "stalled" && (
+                <p>
+                  Python is taking too long to load. This is usually a slow download.{" "}
+                  <button type="button" onClick={() => startPython()}>
+                    Try again
+                  </button>
+                  <span className="stage">Reloading the page also works.</span>
+                </p>
+              )}
+              <p className="stage">
+                {dbStatus.kind === "loading" && "Table engine (DuckDB) loading…"}
+                {dbStatus.kind === "ready" && "Table engine (DuckDB) ready"}
+                {dbStatus.kind === "error" && <span className="error">{joinText(duckdbError(dbStatus.message))}</span>}
+              </p>
+            </div>
+          )}
 
-      <Dropzone />
-      {busy && (
-        <p className="busy" role="status">
-          {busy}
-        </p>
-      )}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      <SizeWarning />
-      <TargetPicker />
-      <PreflightPanel />
-      <ExplorePanel />
-      <Leaderboard />
-      <TunePanel />
-      <ExportPanel />
-      <ColumnTable />
-      <OfflinePanel />
-      <Tour />
-      <footer className="build-stamp">Build {__BUILD_COMMIT__}</footer>
-    </main>
+          <Dropzone />
+          {busy && (
+            <p className="busy" role="status">
+              {busy}
+            </p>
+          )}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          <SizeWarning />
+          <TargetPicker />
+          <ColumnTable />
+        </DepthZone>
+        <DepthZone id="checks">
+          <PreflightPanel />
+        </DepthZone>
+        <DepthZone id="models">
+          <Leaderboard />
+          <TunePanel />
+        </DepthZone>
+        <DepthZone id="explore">
+          <ExplorePanel />
+        </DepthZone>
+        <DepthZone id="export">
+          <ExportPanel />
+        </DepthZone>
+        <footer className="seabed">
+          <OfflinePanel />
+          <p className="build-stamp">Build {__BUILD_COMMIT__}</p>
+        </footer>
+        <Tour />
+      </main>
+    </div>
   );
 }

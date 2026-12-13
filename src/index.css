@@ -369,3 +369,17 @@ button.gauge-btn:hover:not(:disabled) { background: none; color: var(--ink); }
 .hero .tour-start { font-family: var(--font-body); font-size: 0.85rem; vertical-align: middle; }
 .error-grid > * { min-width: 0; }
 @media (max-width: 800px) { .error-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* M9b: full-screen 3D view and its controls. The canvas is transparent: the stage's gradient is the background. */
+.cloud-expand { position: absolute; right: 10px; bottom: 10px; margin: 0; padding: 5px 12px; font-size: 0.85rem; background: rgba(3, 14, 21, 0.82); }
+.cloud-row { bottom: 52px; }
+.cloud-full { position: fixed; inset: 0; z-index: 40; border-radius: 0; border: 0; }
+.cloud-full .cloud-row { top: 10px; bottom: 84px; }
+.cloud-fullbar { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 12px; max-width: calc(100% - 24px); padding: 8px 10px; background: rgba(3, 14, 21, 0.88); border: 1px solid var(--line); border-radius: var(--radius); }
+.cloud-fullbar button { margin: 0; }
+.cloud-fullbar .hint { font-size: 0.85rem; }
+@media (max-width: 900px) {
+  .cloud-fullbar { bottom: 12px; }
+  .cloud-full .cloud-row { top: 10px; bottom: 180px; width: min(300px, calc(100% - 20px)); }
+  .cloud-full .cloud-legend { max-width: 45%; }
+}

@@ -1,7 +1,7 @@
 // M8a: sample datasets, the guided tour's logic, error texts and the loading screen's progress.
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { checkCsvShape, headerDelimiter } from "../src/data/csvShape";
+import { checkCsvShape, headerDelimiter, NA_STRINGS } from "../src/data/csvShape";
 import { SAMPLES, sampleFileName } from "../src/data/samples";
 import {
   capabilityProblem,
@@ -238,5 +238,15 @@ describe("CSV shape check (DuckDB accepts malformed files, so Fathom checks firs
     const cols = joinText(csvShapeError({ kind: "columns", line: 7, expected: 3, found: 5, headerLine: 1 }));
     expect(cols).toContain("line 7 has 5 values, but the header (line 1) has 3");
     expect(joinText(csvShapeError({ kind: "quote", line: 5 }))).toContain("on line 5 is never closed");
+  });
+});
+
+describe("missing-value words (M8b)", () => {
+  it("are pandas' defaults: unique, with the empty field and NA", () => {
+    // The exact list is pinned to pandas by python/tests/test_na_strings.py.
+    expect(new Set(NA_STRINGS).size).toBe(NA_STRINGS.length);
+    expect(NA_STRINGS).toContain("");
+    expect(NA_STRINGS).toContain("NA");
+    expect(NA_STRINGS).toHaveLength(19);
   });
 });

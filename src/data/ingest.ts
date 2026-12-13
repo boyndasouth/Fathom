@@ -12,12 +12,14 @@ import {
 import { sampleFileName, type SampleDataset } from "./samples";
 import { extractCsvFromZip, FileError, fileKind } from "./zip";
 import { csvError, csvShapeError, joinText } from "../ui/errorText";
-import { checkCsvShape } from "./csvShape";
+import { checkCsvShape, headerDelimiter } from "./csvShape";
 import { devFail } from "./devFlags";
 
 let loadToken = 0;
 /** The CSV exactly as dropped (after unzipping), kept for Python when no sample is active. */
 let originalCsv: Uint8Array | null = null;
+/** True when the original file is comma-separated, so pandas can read it as it is. */
+let originalIsComma = true;
 
 function friendly(err: unknown): string {
   if (err instanceof FileError) return err.message;
@@ -57,6 +59,7 @@ export async function ingestFile(file: File, displayName?: string): Promise<void
     const profile = await profileTable(FULL_TABLE);
     if (token !== loadToken) return;
     originalCsv = keep;
+    originalIsComma = headerDelimiter(keep) === ",".charCodeAt(0);
     useStore.getState().setLoaded({ name, bytes: size, rows, loadMs: performance.now() - t0 }, profile);
   } catch (err) {
     if (token === loadToken) {
@@ -90,12 +93,16 @@ export async function ingestSample(sample: SampleDataset): Promise<void> {
 }
 
 /**
- * The CSV text to hand to Python: the seeded sample (exported from DuckDB) when the sample
- * is on, otherwise the original file. Either way it only moves between this tab's workers.
+ * The CSV text to hand to Python. Either way it only moves between this tab's workers.
+ * - The seeded sample is on: DuckDB's export of the sample.
+ * - The file isn't comma-separated (semicolons, tabs, pipes): DuckDB's comma export of the whole
+ *   table in the file's row order, because pandas reads commas only (M8b).
+ * - Otherwise the original file as it is, so existing results stay the same.
  */
 export async function csvTextForPython(): Promise<string> {
   if (useStore.getState().sampled) return exportCsv(SAMPLE_TABLE);
   if (!originalCsv) throw new Error("No file is loaded.");
+  if (!originalIsComma) return exportCsv(FULL_TABLE, "file");
   return new TextDecoder().decode(originalCsv);
 }
 

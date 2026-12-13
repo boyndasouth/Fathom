@@ -45,4 +45,14 @@ window in front. Use `tests/fixtures/titanic-style.csv`.
 28. **Broken CSV.** Make a file with `a,b,label`, `1,2,x`, `3,4` and `5,6,y` on four lines and drop it: "Fathom couldn't read this file as a table: line 3 has 2 values, but the header (line 1) has 3." plus what to fix. Change line 3 to `3,"4,y`: the message names the quote on line 3 instead.
 29. **Forced error states (dev only, `npm run dev`).** Open each and read the message; each says what happened and one thing to do next: `?fail=wasm` (browser can't run Fathom), `?fail=python` (Python couldn't start + **Reload**), `?fail=oom` (ran out of memory), `?fail=offline` (offline and not stored yet), `?fail=duckdb` (table engine couldn't start), `?fail=csv` then press a sample (couldn't read the file, around line 7), `?nowebgl=1` then train and explore (a flat 2D view with "Boundaries need 3D drawing (WebGL)…"). Storage-full can't be forced in dev (offline use is off there); it was checked by script.
 
+**Fresh-browser test (M8b).** On the live site, in a **new** Chrome or Edge profile (Settings → Profiles → Add; not just a new tab), so nothing is cached and no extensions run. Keep F12 → Console open.
+
+30. **First visit.** Open https://fathom.shiwin-dev.workers.dev/. The loading screen shows "First visit downloads about 90 MB…" and reaches "Python ready". The footer hash matches the latest commit on `main`.
+31. **Penguins, end to end.** Press **Palmer Penguins** → **Check my data** → **Train models** → **Explore your data** → tick **Show decision boundaries** → click a glowing point if there is one (there may be none: the models get almost every row right) → **Tune** a decision tree → **Download model (.zip)** → **Predict this row**. Each step works without reading any instructions.
+32. **Breast Cancer, end to end.** Same flow with **Breast Cancer Wisconsin (Diagnostic)**. The checks flag the `id` column; training leaves it out.
+33. **A real CSV.** Download a classification dataset from Kaggle (or anywhere) yourself, for example one with a Yes/No or category column to predict. Don't commit it. Load it, pick the target, check, train, explore, export. Note anything confusing.
+34. **NA words.** Drop `tests/fixtures/na-words.csv` (target **label**). In the column table, **x1** and **x2** are *Number*, with 11.7% and 8.3% missing, and **colour** has 3 distinct values (its `NA` cells count as missing, not as a fourth colour). Check and train.
+35. **Semicolons.** Drop `tests/fixtures/na-words-semicolon.csv` (the same data with `;`). The column table, the check code and the leaderboard are the same as in step 34.
+36. **Console.** Through steps 30–35, the console shows no red errors.
+
 **Done when:** every step behaved as described, no step lost a click, and the browser console (F12) shows no red errors.

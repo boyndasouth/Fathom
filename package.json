@@ -9,7 +9,8 @@
     "build": "npm run runtime && tsc -b && vite build && node scripts/check-dist.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
-    "fixtures": "node scripts/make-fixtures.ts"
+    "fixtures": "node scripts/make-fixtures.ts",
+    "check:readme": "node scripts/check-readme.mjs"
   },
   "dependencies": {
     "@duckdb/duckdb-wasm": "^1.33.1-dev57.0",

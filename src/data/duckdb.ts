@@ -8,6 +8,7 @@
 import * as duckdb from "@duckdb/duckdb-wasm";
 import type { DuckDbFiles } from "../offline/cacheNames";
 import { LIMITS } from "./limits";
+import { NA_STRINGS } from "./csvShape";
 import {
   buildSamplesSql,
   buildStatsSql,
@@ -96,6 +97,8 @@ export async function query(sql: string): Promise<Record<string, unknown>[]> {
   return table.toArray().map((row) => (row as { toJSON(): Record<string, unknown> }).toJSON());
 }
 
+const NULLSTR_SQL = `[${NA_STRINGS.map((v) => `'${v.replace(/'/g, "''")}'`).join(", ")}]`;
+
 /** Load CSV bytes (already in memory) into the `data` table. Returns the row count. */
 export async function loadCsvBytes(bytes: Uint8Array): Promise<number> {
   const db = await getDb();
@@ -103,7 +106,8 @@ export async function loadCsvBytes(bytes: Uint8Array): Promise<number> {
   await query(`DROP TABLE IF EXISTS ${FULL_TABLE}`);
   await db.dropFile(FILE_NAME).catch(() => null);
   await db.registerFileBuffer(FILE_NAME, bytes);
-  await query(`CREATE TABLE ${FULL_TABLE} AS SELECT * FROM read_csv('${FILE_NAME}')`);
+  // nullstr: the same "missing" words pandas uses, so the profile matches what Python trains on.
+  await query(`CREATE TABLE ${FULL_TABLE} AS SELECT * FROM read_csv('${FILE_NAME}', nullstr=${NULLSTR_SQL})`);
   // The table holds the data now; free the registered copy of the file.
   await db.dropFile(FILE_NAME).catch(() => null);
   const [row] = await query(`SELECT count(*)::DOUBLE AS n FROM ${FULL_TABLE}`);
@@ -140,16 +144,19 @@ export async function tableFingerprint(table: string): Promise<string> {
 }
 
 /**
- * Export a table as CSV text, for the Python worker. Rows are ordered by a hash of each row so
- * the same table always gives the same text (the holdout split depends on row order).
- * The file lives only in DuckDB's in-memory filesystem; nothing leaves the browser.
+ * Export a table as comma-separated CSV text, for the Python worker. `order: "hash"` (the seeded
+ * sample) sorts rows by a hash of each row so the same table always gives the same text (the
+ * holdout split depends on row order). `order: "file"` keeps the file's row order, so "row N" in
+ * the app still means row N of the user's file (used when the file isn't comma-separated).
+ * Missing values are written as empty fields. The file lives only in DuckDB's in-memory
+ * filesystem; nothing leaves the browser.
  */
-export async function exportCsv(table: string): Promise<string> {
+export async function exportCsv(table: string, order: "hash" | "file" = "hash"): Promise<string> {
   const db = await getDb();
   const out = "fathom-export.csv";
   await db.dropFile(out).catch(() => null);
   await query(
-    `COPY (SELECT t.* FROM ${quoteIdent(table)} t ORDER BY hash(t)) TO '${out}' (FORMAT csv, HEADER true, DELIMITER ',')`,
+    `COPY (SELECT t.* FROM ${quoteIdent(table)} t${order === "hash" ? " ORDER BY hash(t)" : ""}) TO '${out}' (FORMAT csv, HEADER true, DELIMITER ',')`,
   );
   try {
     return new TextDecoder().decode(await db.copyFileToBuffer(out));

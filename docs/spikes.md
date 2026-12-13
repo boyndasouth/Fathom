@@ -336,3 +336,22 @@ About 2 s faster at the median, with a much narrower spread. This connection was
 - **DuckDB-WASM (1.33.1-dev57.0) does not reject malformed CSVs.** With a ragged row or an unclosed quote, its sniffer picks another reading and reports success. Examples: a file whose 7th line had 5 values loaded as 1 row × 5 unnamed columns; a ragged file loaded as one column with `|` as the delimiter; `header=true, strict_mode=true` with a pinned delimiter gave 0 rows and no error. Fix: `src/data/csvShape.ts` scans the bytes once before DuckDB (quote-aware; delimiter from the header line) and the app names the line ("line 4 has 2 values, but the header (line 1) has 3", or the line where a quote is never closed). It takes about 0.5 s for 100 MB.
 - **"NA" handling differs between the engines.** DuckDB's `read_csv` treats only empty fields as missing; pandas (used for training) also treats `NA`, `N/A`, `null` and others as missing. The Penguins sample was converted (`NA` → empty field, 19 cells), so both engines agree on it. For a user's CSV with `NA` text, the profile shows a text column while Python sees numbers with gaps. Not changed in M8a.
 - pandas reads the file with a comma delimiter, while DuckDB sniffs `;`, tab or `|` too. A semicolon CSV therefore profiles correctly but would not train correctly. Not changed in M8a.
+
+## M8b: DuckDB and pandas read CSVs the same way
+
+**Checked first:** DuckDB-WASM 1.33.1-dev57.0 accepts a list for `read_csv(..., nullstr=[...])`, and applies it to quoted values (`"NA"`) too, as pandas does. A column whose only non-numbers are NA words becomes `DOUBLE` or `BIGINT`.
+
+**Change:**
+- `NA_STRINGS` (`src/data/csvShape.ts`) is pandas 3.0.2's default list (19 strings, including the empty field). DuckDB gets it as `nullstr`. `python/tests/test_na_strings.py` fails if the list and pandas drift apart.
+- When the header line's delimiter isn't a comma, Python gets DuckDB's comma export of the whole table, in the file's row order (`exportCsv(table, "file")`). Comma files still send the original bytes. The worker protocol is unchanged.
+
+**Before / after** (dev server, headless Edge, seed 42; test files `tests/fixtures/na-words*.csv`, 120 rows with `NA`, `N/A`, `null`, `NaN`, `None` and empty cells):
+
+| File | Before | After |
+|---|---|---|
+| Titanic-style fixture (comma, no NA words) | check codes `3d97805d` / `42fb2ce5`, logistic regression 0.752 | identical; PCA cloud code `07e5ed55`, the same as in M4–M6 |
+| `na-words.csv` (comma) | profile: `x1`, `x2` shown as *Text* with 5.8% / 1.7% missing; `colour` had 4 values (`NA` counted as a colour). Python trained on the right data: codes `2468c5b4` / `36c37909` | profile: `x1`, `x2` *Number* with 11.7% / 8.3% missing, `colour` 3 values with 6.7% missing. Python codes and leaderboard unchanged |
+| `na-words-semicolon.csv` | profile as above, but Python read one column named `x1;x2;colour;label`; the checks never finished (no Train button within 5 min) | same profile, codes and leaderboard as the comma file |
+| the same data, tab-separated | not run | same as the comma file |
+
+**Still not handled:** numbers with decimal commas (`1,5` in a semicolon file) stay text in both engines.

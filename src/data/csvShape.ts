@@ -9,6 +9,16 @@
 // It scans bytes, not text: the delimiter, quote and line-break characters are all ASCII, and UTF-8
 // never uses bytes below 128 inside a multi-byte character, so no decoding is needed. One pass.
 
+/**
+ * Text that means "missing" (M8b). This is pandas' default list (`pandas._libs.parsers.STR_NA_VALUES`,
+ * pandas 3.0.2 as pinned by Pyodide 314.0.8), so DuckDB's profile and Python's training see the
+ * same missing values. python/tests/test_na_strings.py fails if pandas' list changes.
+ */
+export const NA_STRINGS: readonly string[] = [
+  "", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND", "1.#QNAN",
+  "<NA>", "N/A", "NA", "NULL", "NaN", "None", "n/a", "nan", "null",
+];
+
 export type CsvShapeProblem =
   | { kind: "columns"; line: number; expected: number; found: number; headerLine: number }
   | { kind: "quote"; line: number };

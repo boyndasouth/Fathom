@@ -23,6 +23,7 @@ import {
 } from "../data/boundary";
 import type { BoundaryPayload } from "../worker/protocol";
 import { gridFor, type BoundaryControlsState } from "./useBoundaries";
+import Explainer from "../ui/Explainer";
 
 // ---------------------------------------------------------------- 3D: boundary cells
 
@@ -275,6 +276,7 @@ export function BoundaryControls({ b, unavailable, wrongCount, points }: {
   const g = gridFor(b.mode, b.fine);
   return (
     <div className="boundary-controls">
+      <Explainer scene="boundaries" />
       <div className="boundary-row">
         <label>
           <input type="checkbox" checked={b.on && !disabled} disabled={disabled} onChange={(e) => b.setOn(e.target.checked)} /> Show decision

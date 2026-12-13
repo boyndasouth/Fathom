@@ -27,7 +27,9 @@ Python tests (desktop Python, optional): `python -m pytest python/tests`.
 
 Both folders are git-ignored. `scripts/check-dist.mjs` fails the build if any file in `dist/` is over 25 MiB or there are more than 16,000 files (80% of the 20,000 limit).
 
-**Offline:** after one visit with internet, a service worker (`src/sw.ts`) keeps the app and the runtime on the device, so Fathom loads and trains without a connection. ONNX export needs its exporter cached too: one online export, or **Prepare for offline** under **Offline use**. Nothing you load into Fathom is uploaded or cached: your CSV is read in the browser and handed to DuckDB in memory.
+**Offline:** after one visit with internet, a service worker (`src/sw.ts`) keeps the app and the runtime on the device, so Fathom loads and trains without a connection. ONNX export needs its exporter cached too: one online export, or **Prepare for offline** under **Offline use**. Nothing you load into Fathom is uploaded or cached: your CSV is read in the browser and handed to DuckDB in memory. The onnxruntime `.wasm` (14 MB) is not part of the first-visit download: it goes into its own cache after Python is ready.
+
+**Sample data:** two small public datasets ship in `public/samples/` for people without a CSV to hand: Palmer Penguins (CC0 1.0) and Breast Cancer Wisconsin (Diagnostic) (CC BY 4.0). Sources, citations and the changes made are in [public/samples/LICENSES.md](public/samples/LICENSES.md).
 
 ## Deploy (Cloudflare Workers static assets, free plan)
 

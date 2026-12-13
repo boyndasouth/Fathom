@@ -3,6 +3,8 @@ import { PY_LOAD_IDLE_MS, PY_LOAD_TOTAL_MS } from "../data/limits";
 import { useStore } from "../state/store";
 import { classifyPartial, isEvt, type JobId, type Req } from "./protocol";
 import { createWatchdog, type Watchdog } from "./watchdog";
+import { devFail } from "../data/devFlags";
+import { isOutOfMemory, joinText, pythonError } from "../ui/errorText";
 
 type JobReq = Exclude<Req, { type: "init" }>;
 
@@ -76,7 +78,7 @@ export function startPython(): void {
     if (evt.id === "init") {
       if (evt.type === "progress") {
         dog.kick();
-        setWorkerStatus({ kind: "loading", stage: evt.stage });
+        setWorkerStatus({ kind: "loading", stage: evt.stage, pct: evt.pct });
       } else if (evt.type === "error") {
         dog.stop();
         setWorkerStatus({ kind: "error", message: evt.message });
@@ -91,7 +93,8 @@ export function startPython(): void {
       job.resolve(evt.payload);
     } else if (evt.type === "error") {
       jobs.delete(evt.id);
-      job.reject(new Error(evt.message));
+      // Out of memory gets the plain message and next step; other errors keep their own wording.
+      job.reject(new Error(isOutOfMemory(evt.message) ? joinText(pythonError(evt.message, { online: true, cached: true, loading: false })) : evt.message));
     }
   };
   w.onerror = (e) => {
@@ -100,6 +103,13 @@ export function startPython(): void {
     setWorkerStatus({ kind: "error", message: e.message || "The Python worker crashed." });
     failAllJobs("The Python worker crashed.");
   };
+  const fail = devFail();
+  if (fail === "python" || fail === "oom" || fail === "offline") {
+    // Dev ?fail=…: pretend loading failed, to check the message.
+    const raw = { python: "Error: dev ?fail=python", oom: "RangeError: WebAssembly.Memory(): could not allocate memory (dev ?fail=oom)", offline: "TypeError: Failed to fetch dynamically imported module (dev ?fail=offline)" }[fail];
+    setTimeout(() => { if (worker === w) { dog.stop(); setWorkerStatus({ kind: "error", message: raw }); } }, 500);
+    return;
+  }
   const init: Req = { type: "init" };
   w.postMessage(init);
 }

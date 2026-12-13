@@ -5,6 +5,7 @@ import { useState } from "react";
 import { allNoEffect, barShares, confusionCellLabel, pctSure, type MistakeEntry, type MistakeList } from "../data/errors";
 import type { ErrorExplorerState } from "../scenes/useErrorExplorer";
 import type { CellValue, ErrorSummary, PredictRowPayload } from "../worker/protocol";
+import Explainer from "./Explainer";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 const show = (v: CellValue | undefined) => (v === null || v === undefined ? "(missing)" : typeof v === "number" ? String(Number(v.toPrecision(6))) : v);
@@ -221,6 +222,7 @@ export default function ErrorPanel({ explorer, list, errors, modelId, labelOf, b
   return (
     <section className="error-explorer" aria-label="Error explorer">
       <h3>Error explorer{modelId && `: ${modelLabel}`}</h3>
+      <Explainer scene="errors" />
       <p className="hint">
         Click a glowing point in the 3D view (turn on decision boundaries) or a row below. Explanations use all your columns, not the 3D picture.
         Pick the model with the Model menu above.

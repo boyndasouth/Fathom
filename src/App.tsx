@@ -12,6 +12,17 @@ import PreflightPanel from "./ui/PreflightPanel";
 import SizeWarning from "./ui/SizeWarning";
 import TargetPicker from "./ui/TargetPicker";
 import { startPython, stopPython } from "./worker/client";
+import { devFail } from "./data/devFlags";
+import { useOffline } from "./offline/offline";
+import LoadingPanel from "./ui/LoadingPanel";
+import Tour, { TourButton } from "./ui/Tour";
+import { capabilityProblem, duckdbError, joinText, pythonError } from "./ui/errorText";
+
+// Checked once: without WebAssembly or Web Workers nothing else can run.
+const CAPABILITY = capabilityProblem({
+  wasm: typeof WebAssembly === "object" && devFail() !== "wasm",
+  worker: typeof Worker === "function",
+});
 
 export default function App() {
   const status = useStore((s) => s.workerStatus);
@@ -19,11 +30,13 @@ export default function App() {
   const busy = useStore((s) => s.busy);
   const error = useStore((s) => s.error);
   const [elapsed, setElapsed] = useState(0);
+  const cached = useOffline((s) => s.status !== "not_cached");
 
   // Python worker: start once per mount, terminate on unmount (StrictMode mounts twice in dev).
   // It warms up in the background while the user reads the profile. A watchdog offers
   // "Try again" if loading stalls (see worker/client.ts).
   useEffect(() => {
+    if (CAPABILITY) return;
     startPython();
     return () => stopPython();
   }, []);
@@ -31,6 +44,11 @@ export default function App() {
   // DuckDB: start early in its own worker so it is warm when a file is dropped.
   useEffect(() => {
     const { setDbStatus } = useStore.getState();
+    if (CAPABILITY) return;
+    if (devFail() === "duckdb") {
+      setDbStatus({ kind: "error", message: "Error: dev ?fail=duckdb" });
+      return;
+    }
     getDb().then(
       () => setDbStatus({ kind: "ready" }),
       (err: unknown) => setDbStatus({ kind: "error", message: err instanceof Error ? err.message : String(err) }),
@@ -49,36 +67,45 @@ export default function App() {
     <main>
       <UpdateBanner />
       <h1>Fathom</h1>
-      <p className="tagline">Don't just trust your model. Fathom it.</p>
-      <p className={`status status-${status.kind}`} role="status" aria-live="polite">
-        {status.kind === "loading" && (
-          <>
-            Loading Python… {elapsed.toFixed(1)} s <span className="stage">({status.stage})</span>
-          </>
-        )}
-        {status.kind === "ready" && (
-          <>
-            Python ready (Pyodide {status.pyodideVersion}, scikit-learn {status.sklearnVersion}) in{" "}
-            {elapsed.toFixed(1)} s
-          </>
-        )}
-        {status.kind === "error" && <>Python failed to load: {status.message}</>}
-        {status.kind === "stalled" && (
-          <>
-            Python is taking too long to load. This is usually a slow download.{" "}
-            <button type="button" onClick={() => startPython()}>
-              Try again
-            </button>
-            <span className="stage">Reloading the page also works.</span>
-          </>
-        )}
-        <br />
-        <span className="stage">
-          {dbStatus.kind === "loading" && "Table engine (DuckDB) loading…"}
-          {dbStatus.kind === "ready" && "Table engine (DuckDB) ready"}
-          {dbStatus.kind === "error" && `Table engine (DuckDB) failed to load: ${dbStatus.message}`}
-        </span>
+      <p className="tagline">
+        Don't just trust your model. Fathom it. <TourButton />
       </p>
+      {CAPABILITY ? (
+        <p className="error" role="alert">
+          {joinText(CAPABILITY)}
+        </p>
+      ) : (
+        <div className={`status status-${status.kind}`} role="status" aria-live="polite">
+          {status.kind === "loading" && <LoadingPanel stage={status.stage} pct={status.pct ?? 0} elapsed={elapsed} />}
+          {status.kind === "ready" && (
+            <p>
+              Python ready (Pyodide {status.pyodideVersion}, scikit-learn {status.sklearnVersion}) in {elapsed.toFixed(1)} s
+            </p>
+          )}
+          {status.kind === "error" && (
+            <p className="error">
+              {joinText(pythonError(status.message, { online: navigator.onLine && devFail() !== "offline", cached, loading: true }))}{" "}
+              <button type="button" onClick={() => location.reload()}>
+                Reload
+              </button>
+            </p>
+          )}
+          {status.kind === "stalled" && (
+            <p>
+              Python is taking too long to load. This is usually a slow download.{" "}
+              <button type="button" onClick={() => startPython()}>
+                Try again
+              </button>
+              <span className="stage">Reloading the page also works.</span>
+            </p>
+          )}
+          <p className="stage">
+            {dbStatus.kind === "loading" && "Table engine (DuckDB) loading…"}
+            {dbStatus.kind === "ready" && "Table engine (DuckDB) ready"}
+            {dbStatus.kind === "error" && <span className="error">{joinText(duckdbError(dbStatus.message))}</span>}
+          </p>
+        </div>
+      )}
 
       <Dropzone />
       {busy && (
@@ -100,6 +127,7 @@ export default function App() {
       <ExportPanel />
       <ColumnTable />
       <OfflinePanel />
+      <Tour />
       <footer className="build-stamp">Build {__BUILD_COMMIT__}</footer>
     </main>
   );

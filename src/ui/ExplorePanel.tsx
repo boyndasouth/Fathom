@@ -7,6 +7,7 @@ import { pythonBusy, useStore, type PreflightState } from "../state/store";
 import { newJobId, runJob } from "../worker/client";
 import { isProjectPayload, type ProjectMethod, type ProjectPayload } from "../worker/protocol";
 import { runUmap, type UmapRun } from "../worker/umapClient";
+import Explainer from "./Explainer";
 
 const DataCloud = lazy(() => import("../scenes/DataCloud"));
 
@@ -149,6 +150,7 @@ export default function ExplorePanel() {
         Every dot is one of your rows, coloured by its target class. Drag to turn the view, scroll to zoom, hover a dot to
         see what it is, and click it to see the whole row.
       </p>
+      <Explainer scene="cloud" />
       <Explorer key={runId(pf)} />
     </section>
   );

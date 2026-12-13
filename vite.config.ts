@@ -54,12 +54,13 @@ export default defineConfig({
       injectRegister: false,
       manifest: false,
       injectManifest: {
-        // The app shell. /pyodide/ and /duckdb/ are cached at runtime instead (their own caches, by
-        // version); the developer spike page and the hosting config are left out.
-        globPatterns: ["**/*.{html,js,css,wasm,svg,png,webmanifest}"],
-        globIgnores: ["pyodide/**", "duckdb/**", "spike.html", "assets/spike*", "_headers"],
-        // onnxruntime-web's .wasm (14.2 MiB) is part of the shell: test-a-row and the ONNX check need it.
-        maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
+        // The app shell, sample datasets included. /pyodide/ and /duckdb/ are cached at runtime instead
+        // (their own caches, by version); the developer spike page and the hosting config are left out.
+        globPatterns: ["**/*.{html,js,css,svg,png,webmanifest,csv,md}"],
+        // onnxruntime-web's .wasm (14.2 MiB) is cached at runtime instead (M8a: precaching it slowed the
+        // first visit while Python downloaded); see src/sw.ts.
+        globIgnores: ["pyodide/**", "duckdb/**", "spike.html", "assets/spike*", "assets/*.wasm", "_headers"],
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },
       devOptions: { enabled: false },
     }),

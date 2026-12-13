@@ -41,7 +41,9 @@ export default function OfflinePanel() {
     ? ["This browser can't keep Fathom for offline use (no service workers)."]
     : import.meta.env.DEV
       ? ["Offline use is off in development (npm run dev). Use npm run build && npm run preview to test it."]
-      : offlineStatusLines(o.status);
+      : o.error && o.status === "not_cached"
+        ? ["Not cached: Fathom couldn't be stored on this device (see below)."]
+        : offlineStatusLines(o.status);
 
   return (
     <section className="offline-panel" aria-labelledby="offline-h">

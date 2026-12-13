@@ -1,11 +1,14 @@
 import { useRef, useState, type DragEvent } from "react";
-import { ingestFile } from "../data/ingest";
+import { ingestFile, ingestSample } from "../data/ingest";
+import { SAMPLES, sampleFileName } from "../data/samples";
 import { useStore } from "../state/store";
 
 export default function Dropzone() {
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const busy = useStore((s) => s.busy);
+  const fileName = useStore((s) => s.file?.name ?? null);
+  const activeSample = SAMPLES.find((s) => sampleFileName(s) === fileName) ?? null;
 
   const take = (files: FileList | null) => {
     const f = files?.[0];
@@ -45,6 +48,22 @@ export default function Dropzone() {
         }}
       />
       <p className="hint">Your file stays on this computer. Nothing is uploaded.</p>
+      <div className="sample-data">
+        <span>No file to hand? Try sample data:</span>{" "}
+        {SAMPLES.map((s) => (
+          <button key={s.id} type="button" className="sample-btn" disabled={busy !== null} onClick={() => void ingestSample(s)}>
+            {s.title}
+          </button>
+        ))}
+      </div>
+      {activeSample && (
+        <p className="hint sample-credit">
+          {activeSample.credit}{" "}
+          <a href="/samples/LICENSES.md" target="_blank" rel="noreferrer">
+            Sources and licenses
+          </a>
+        </p>
+      )}
     </div>
   );
 }

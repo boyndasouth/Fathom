@@ -1,9 +1,9 @@
 /// <reference lib="webworker" />
 // Fathom's service worker (M7b), built by vite-plugin-pwa ("injectManifest").
 //
-// - Precache: the hashed app shell (HTML, JS, CSS, icons, the onnxruntime .wasm). Workbox replaces
+// - Precache: the hashed app shell (HTML, JS, CSS, icons, samples). Workbox replaces
 //   self.__WB_MANIFEST with the list at build time and removes entries an older build had.
-// - Runtime CacheFirst: /pyodide/<version>/* and /duckdb/<version>/* (files never change for a
+// - Runtime CacheFirst: onnxruntime's .wasm, /pyodide/<version>/* and /duckdb/<version>/* (files never change for a
 //   version), each in a cache named with its version. Only GETs to our own site with a 200 answer are
 //   cached; a CSV the user loads never goes through fetch, and nothing POSTed is cached.
 // - On activate: delete caches of older Pyodide or DuckDB versions.
@@ -12,13 +12,14 @@ import { clientsClaim } from "workbox-core";
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from "workbox-precaching";
 import { NavigationRoute, registerRoute } from "workbox-routing";
 import { CacheFirst } from "workbox-strategies";
-import { duckdbCacheName, pyodideCacheName, staleCaches } from "./offline/cacheNames";
+import { ORT_VERSION, ORT_WASM_PATH } from "./data/ortVersion";
+import { duckdbCacheName, ortCacheName, pyodideCacheName, staleCaches } from "./offline/cacheNames";
 import { PYODIDE_BASE, PYODIDE_VERSION } from "./worker/pyodideVersion";
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: (string | { url: string; revision: string | null })[] };
 
 const DUCKDB_BASE = `/duckdb/${__DUCKDB_VERSION__}/`;
-const CURRENT = [pyodideCacheName(PYODIDE_VERSION), duckdbCacheName(__DUCKDB_VERSION__)];
+const CURRENT = [pyodideCacheName(PYODIDE_VERSION), duckdbCacheName(__DUCKDB_VERSION__), ortCacheName(ORT_VERSION)];
 
 precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
@@ -42,6 +43,12 @@ for (const [base, cacheName] of [
     new CacheFirst({ cacheName, plugins: [onlyComplete], matchOptions: { ignoreVary: true } }),
   );
 }
+
+// onnxruntime's .wasm (14.2 MiB): not precached (M8a), so a first visit isn't slowed while Python downloads.
+registerRoute(
+  ({ url, request }) => request.method === "GET" && url.origin === self.location.origin && ORT_WASM_PATH.test(url.pathname),
+  new CacheFirst({ cacheName: CURRENT[2], plugins: [onlyComplete], matchOptions: { ignoreVary: true } }),
+);
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(

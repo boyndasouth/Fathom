@@ -9,7 +9,11 @@ import {
   SAMPLE_TABLE,
   tableFingerprint,
 } from "./duckdb";
+import { sampleFileName, type SampleDataset } from "./samples";
 import { extractCsvFromZip, FileError, fileKind } from "./zip";
+import { csvError, csvShapeError, joinText } from "../ui/errorText";
+import { checkCsvShape } from "./csvShape";
+import { devFail } from "./devFlags";
 
 let loadToken = 0;
 /** The CSV exactly as dropped (after unzipping), kept for Python when no sample is active. */
@@ -18,13 +22,12 @@ let originalCsv: Uint8Array | null = null;
 function friendly(err: unknown): string {
   if (err instanceof FileError) return err.message;
   const msg = err instanceof Error ? err.message : String(err);
-  if (/sniff|csv|parser|conversion/i.test(msg)) {
-    return `Fathom couldn't read this file as a table. Check that it is a CSV with a header row. (Details: ${msg})`;
-  }
-  return `Something went wrong while reading the file: ${msg}`;
+  if (/sniff|csv|parser|conversion|line/i.test(msg)) return joinText(csvError(msg));
+  return `Something went wrong while reading the file (${msg}). Try dropping it again.`;
 }
 
-export async function ingestFile(file: File): Promise<void> {
+/** `displayName` replaces the file's name in the app (sample datasets: "penguins.csv (sample data)"). */
+export async function ingestFile(file: File, displayName?: string): Promise<void> {
   const token = ++loadToken;
   const store = useStore.getState();
   const t0 = performance.now();
@@ -33,7 +36,7 @@ export async function ingestFile(file: File): Promise<void> {
     store.setError(null);
     store.setBusy("Reading the file…");
     let bytes: Uint8Array = new Uint8Array(await file.arrayBuffer());
-    let name = file.name;
+    let name = displayName ?? file.name;
     if (kind === "zip") {
       store.setBusy("Unzipping…");
       const csv = await extractCsvFromZip(bytes);
@@ -41,8 +44,13 @@ export async function ingestFile(file: File): Promise<void> {
       name = `${file.name} → ${csv.name}`;
     }
     const size = bytes.byteLength;
+    store.setBusy("Checking the file…");
+    // DuckDB's sniffer accepts malformed files by guessing another layout, so check first.
+    const shape = checkCsvShape(bytes);
+    if (shape) throw new FileError(joinText(csvShapeError(shape)));
     store.setBusy("Loading into the table engine…");
     const keep = bytes.slice(); // DuckDB takes ownership of `bytes`
+    if (devFail() === "csv") throw new Error("Invalid Input Error: CSV Error on Line: 7 (dev ?fail=csv)");
     const rows = await loadCsvBytes(bytes); // bytes are transferred to the DuckDB worker
     if (token !== loadToken) return;
     store.setBusy("Profiling columns…");
@@ -56,6 +64,29 @@ export async function ingestFile(file: File): Promise<void> {
       useStore.getState().clearFile(friendly(err));
     }
   }
+}
+
+/**
+ * Load one of the bundled sample datasets (M8a) through the same path as a dropped file, shown as
+ * sample data, then pick its suggested target. Works offline: the service worker precaches samples.
+ */
+export async function ingestSample(sample: SampleDataset): Promise<void> {
+  const store = useStore.getState();
+  store.setError(null);
+  store.setBusy(`Loading the sample data (${sample.title})…`);
+  let bytes: ArrayBuffer;
+  try {
+    const res = await fetch(sample.file);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    bytes = await res.arrayBuffer();
+  } catch (err) {
+    store.clearFile(`Couldn't load the sample data (${err instanceof Error ? err.message : String(err)}). Reload the page and try again.`);
+    return;
+  }
+  const name = sampleFileName(sample);
+  await ingestFile(new File([bytes], sample.file.split("/").pop()!, { type: "text/csv" }), name);
+  const now = useStore.getState();
+  if (now.file?.name === name && now.profile?.columns.some((c) => c.name === sample.target)) now.setTarget(sample.target);
 }
 
 /**

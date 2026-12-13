@@ -5,6 +5,7 @@ import { optimisticNote, skippedNote, terrainCheckCode, tickText } from "../data
 import { runTune, TUNE_BUDGET } from "../data/tune";
 import { pythonBusy, useStore } from "../state/store";
 import { TUNE_FAMILIES, type TuneFamily } from "../worker/protocol";
+import Explainer from "./Explainer";
 
 const Terrain = lazy(() => import("../scenes/Terrain"));
 
@@ -49,6 +50,7 @@ export default function TunePanel() {
   return (
     <section className="tune-panel">
       <h2>Tune a model</h2>
+      <Explainer scene="terrain" />
       <p className="hint">
         Every model has settings (hyperparameters), like how deep a tree may grow. Fathom tries a grid of two settings for one model, scores each
         with {3}-fold cross-validation on up to 5,000 training rows, and draws the scores as a landscape: higher ground is a better score. Held-out

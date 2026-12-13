@@ -5,7 +5,7 @@ import type { CellValue, ModelResult, PreflightPayload, SearchPayload, TerrainPa
 import type { StallReason } from "../worker/watchdog";
 
 export type WorkerStatus =
-  | { kind: "loading"; stage: string }
+  | { kind: "loading"; stage: string; /** 0-100 from the worker's progress events. */ pct?: number }
   | { kind: "ready"; pyodideVersion: string; sklearnVersion: string }
   | { kind: "error"; message: string }
   /** Loading took too long (watchdog); the worker was terminated and can be restarted. */

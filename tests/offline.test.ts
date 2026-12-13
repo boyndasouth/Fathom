@@ -20,6 +20,8 @@ import {
   neededFiles,
   offlineStatus,
   offlineStatusLines,
+  ortCacheName,
+  ORT_WASM_BYTES,
   pyodideCacheName,
   staleCaches,
   type DuckDbFiles,
@@ -35,16 +37,19 @@ describe("cache names and clean-up", () => {
   });
 
   it("deletes only Fathom's runtime caches of other versions", () => {
-    const current = [pyodideCacheName("314.0.8"), duckdbCacheName("1.33.1")];
+    const current = [pyodideCacheName("314.0.8"), duckdbCacheName("1.33.1"), ortCacheName("1.31.1")];
     const existing = [
       "fathom-pyodide-314.0.8",
       "fathom-pyodide-0.29.0",
       "fathom-duckdb-1.33.1",
       "fathom-duckdb-1.29.0",
+      "fathom-ort-1.31.1",
+      "fathom-ort-1.30.0",
       "workbox-precache-v2-https://example.org/",
       "someone-elses-cache",
     ];
-    expect(staleCaches(existing, current)).toEqual(["fathom-pyodide-0.29.0", "fathom-duckdb-1.29.0"]);
+    expect(staleCaches(existing, current)).toEqual(["fathom-pyodide-0.29.0", "fathom-duckdb-1.29.0", "fathom-ort-1.30.0"]);
+    expect(ortCacheName("1.31.1")).toBe("fathom-ort-1.31.1");
     expect(staleCaches(current, current)).toEqual([]);
   });
 });
@@ -65,7 +70,7 @@ const DUCK: DuckDbFiles = {
     mvp: { worker: "mvp.worker.js", parts: ["mvp.wasm.part0"], bytes: 4000, sha256: "y" },
   },
 };
-const NEEDED = neededFiles(PY, "/pyodide/314.0.8/", "/pyodide/314.0.8/fathom-files.json", DUCK, "/duckdb/1.33.1/", "/duckdb/1.33.1/fathom-files.json", "eh");
+const NEEDED = neededFiles(PY, "/pyodide/314.0.8/", "/pyodide/314.0.8/fathom-files.json", DUCK, "/duckdb/1.33.1/", "/duckdb/1.33.1/fathom-files.json", "eh", "/assets/ort-wasm-simd-threaded-abc.wasm");
 
 describe("offline status", () => {
   it("lists the files offline use needs: Python's group, the picked DuckDB build, and the manifests", () => {
@@ -78,9 +83,10 @@ describe("offline status", () => {
       "/duckdb/1.33.1/eh.wasm.part0",
       "/duckdb/1.33.1/eh.wasm.part1",
     ]);
-    expect(NEEDED.exporter).toEqual(["/pyodide/314.0.8/onnx.whl"]);
+    // onnxruntime's .wasm belongs with the exporter: ONNX export and ONNX test-a-row need it.
+    expect(NEEDED.exporter).toEqual(["/pyodide/314.0.8/onnx.whl", "/assets/ort-wasm-simd-threaded-abc.wasm"]);
     expect(NEEDED.appBytes).toBe(4100);
-    expect(NEEDED.exporterBytes).toBe(500);
+    expect(NEEDED.exporterBytes).toBe(500 + ORT_WASM_BYTES);
   });
 
   it("is not_cached until every app file is cached and the service worker is active", () => {
@@ -204,5 +210,16 @@ describe("hosting limits", () => {
     expect(parts.every(([a, b]) => b - a <= 20 * MiB && b > a)).toBe(true);
     expect(splitRanges(10, 4)).toEqual([[0, 4], [4, 8], [8, 10]]);
     expect(splitRanges(0)).toEqual([]);
+  });
+});
+
+describe("onnxruntime's .wasm route", () => {
+  it("matches only the hashed onnxruntime file Vite emits", async () => {
+    const { ORT_WASM_PATH, ORT_VERSION } = await import("../src/data/ortVersion");
+    expect(ORT_WASM_PATH.test("/assets/ort-wasm-simd-threaded-qh98TCA_.wasm")).toBe(true);
+    expect(ORT_WASM_PATH.test("/assets/ort-wasm-simd-threaded-qh98TCA_.wasm.map")).toBe(false);
+    expect(ORT_WASM_PATH.test("/pyodide/314.0.8/pyodide.asm.wasm")).toBe(false);
+    const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { dependencies: Record<string, string> };
+    expect(pkg.dependencies["onnxruntime-web"]).toBe(ORT_VERSION);
   });
 });

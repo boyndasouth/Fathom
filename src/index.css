@@ -207,3 +207,27 @@ table.confusion caption { caption-side: top; text-align: left; padding-bottom: 4
 .offline-status { padding: 8px 12px; border-radius: 8px; background: rgba(127, 127, 127, 0.12); }
 .offline-python_cached, .offline-fully_cached { background: rgba(40, 160, 90, 0.15); }
 .offline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+
+/* M8a: samples, loading screen, explainers, tour */
+.sample-data { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 10px; }
+.sample-btn { font-size: 0.9rem; }
+.sample-credit { margin-top: 6px; }
+.loading-panel p { margin: 0 0 6px; }
+.loading-panel progress { width: 100%; max-width: 420px; height: 10px; }
+.load-steps { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0; padding: 0; list-style: none; font-size: 0.9rem; }
+.load-done { opacity: 0.75; }
+.load-current { font-weight: 700; }
+.load-waiting { opacity: 0.5; }
+.status > p { margin: 0 0 4px; }
+.explainer { margin: 4px 0 8px; }
+.explainer button.link { padding: 0; border: 0; background: transparent; color: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
+.explainer-body { margin-top: 6px; padding: 8px 12px; border-left: 3px solid rgba(94, 200, 229, 0.7); background: rgba(127, 127, 127, 0.08); border-radius: 4px; }
+.explainer-body p { margin: 0 0 6px; }
+.tour-start { margin-left: 10px; font-size: 0.9rem; }
+.tour-card { position: fixed; right: 16px; bottom: 16px; z-index: 20; width: min(380px, calc(100vw - 32px)); padding: 14px 16px; border-radius: 10px; background: Canvas; color: CanvasText; box-shadow: 0 6px 28px rgba(0, 0, 0, 0.35); border: 1px solid rgba(127, 127, 127, 0.35); }
+.tour-card h3 { margin: 2px 0 6px; }
+.tour-card p { margin: 0 0 8px; }
+.tour-count { font-size: 0.8rem; opacity: 0.7; }
+.tour-buttons { display: flex; gap: 8px; justify-content: flex-end; }
+.tour-highlight { outline: 3px solid #f2b544; outline-offset: 6px; border-radius: 8px; transition: outline-color 0.3s; }
+@media (prefers-reduced-motion: reduce) { .tour-highlight { transition: none; } }

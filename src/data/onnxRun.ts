@@ -6,8 +6,9 @@
 // our own site (under the 25 MiB per-file limit), not from a CDN. It is imported only when needed.
 import type { CellValue } from "../worker/protocol";
 import { buildFeeds, type OnnxInput, type OnnxOutputs } from "./onnxFeeds";
+import { ORT_WASM_URL } from "./ortWasm";
 
-export const ORT_VERSION = "1.31.1";
+export { ORT_VERSION } from "./ortVersion";
 
 type Ort = typeof import("onnxruntime-web/wasm");
 let ortPromise: Promise<Ort> | null = null;
@@ -16,6 +17,8 @@ function loadOrt(): Promise<Ort> {
   ortPromise ??= import("onnxruntime-web/wasm").then((ort) => {
     ort.env.wasm.numThreads = 1; // no SharedArrayBuffer needed, and Python keeps the other cores
     ort.env.wasm.proxy = false;
+    // The exact file the offline cache holds (M8a), not one onnxruntime picks for itself.
+    ort.env.wasm.wasmPaths = { wasm: ORT_WASM_URL };
     return ort;
   });
   return ortPromise;

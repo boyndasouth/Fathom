@@ -14,11 +14,18 @@ export function duckdbCacheName(version: string): string {
   return `fathom-duckdb-${version}`;
 }
 
-/** Fathom's runtime caches that are not current (older Pyodide or DuckDB versions): delete these.
+export function ortCacheName(version: string): string {
+  return `fathom-ort-${version}`;
+}
+
+/** Fathom's runtime caches that are not current (older Pyodide, DuckDB or onnxruntime): delete these.
  *  Workbox's own precache (the app shell) is cleaned up by Workbox. */
 export function staleCaches(existing: readonly string[], current: readonly string[]): string[] {
-  return existing.filter((name) => /^fathom-(pyodide|duckdb)-/.test(name) && !current.includes(name));
+  return existing.filter((name) => /^fathom-(pyodide|duckdb|ort)-/.test(name) && !current.includes(name));
 }
+
+/** onnxruntime-web 1.31.1's ort-wasm-simd-threaded.wasm (14,848,852 bytes), for size estimates. */
+export const ORT_WASM_BYTES = 14_848_852;
 
 /** public/pyodide/<version>/fathom-files.json (scripts/fetch-pyodide.mjs). */
 export interface PyodideFiles {
@@ -33,11 +40,12 @@ export interface DuckDbFiles {
   bundles: Record<"eh" | "mvp", { worker: string; parts: string[]; bytes: number; sha256: string }>;
 }
 
-/** Paths on this site that must be cached: `app` for working offline, `exporter` for ONNX export too. */
+/** Paths on this site that must be cached: `app` for working offline; `exporter` for ONNX export and
+ *  ONNX test-a-row too (the exporter wheels and onnxruntime's .wasm). */
 export interface NeededFiles {
   app: string[];
   exporter: string[];
-  /** Total bytes of each list (manifests not counted), for "about N MB". */
+  /** Total bytes of each list (manifests not counted; the onnxruntime .wasm counted at ORT_WASM_BYTES). */
   appBytes: number;
   exporterBytes: number;
 }
@@ -54,15 +62,16 @@ export function neededFiles(
   duckBase: string,
   duckJson: string,
   duckdbBundle: "eh" | "mvp",
+  ortWasm: string,
 ): NeededFiles {
   const b = duck.bundles[duckdbBundle];
   const pyApp = py.files.filter((f) => f.group === "python");
   const pyExp = py.files.filter((f) => f.group === "exporter");
   return {
     app: [pyJson, ...pyApp.map((f) => pyBase + f.file_name), duckJson, duckBase + b.worker, ...b.parts.map((p) => duckBase + p)],
-    exporter: pyExp.map((f) => pyBase + f.file_name),
+    exporter: [...pyExp.map((f) => pyBase + f.file_name), ortWasm],
     appBytes: pyApp.reduce((s, f) => s + f.bytes, 0) + b.bytes,
-    exporterBytes: pyExp.reduce((s, f) => s + f.bytes, 0),
+    exporterBytes: pyExp.reduce((s, f) => s + f.bytes, 0) + ORT_WASM_BYTES,
   };
 }
 

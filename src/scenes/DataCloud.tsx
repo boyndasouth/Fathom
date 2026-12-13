@@ -18,9 +18,11 @@ import {
   type ClassGroup,
 } from "../data/cloud";
 import { devNoWebgl, devShowFps } from "../data/devFlags";
+import { joinText, NO_WEBGL } from "../ui/errorText";
 import { mistakeList, neighbourPoints, pointFor, rowIndexMap, type MistakeEntry } from "../data/errors";
 import { useStore } from "../state/store";
 import ErrorPanel from "../ui/ErrorPanel";
+import TourCamera from "./TourCamera";
 import type { CellValue, ProjectPayload } from "../worker/protocol";
 import { BoundaryCells, BoundaryControls, MistakeHalos } from "./Boundaries";
 import { NeighbourLinks } from "./ErrorExplorer";
@@ -717,7 +719,7 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
       </div>
 
       {!webgl ? (
-        flat(devNoWebgl() ? "3D is switched off for testing (?nowebgl=1)." : "Your browser can't draw 3D here (WebGL isn't available).")
+        flat(devNoWebgl() ? `3D is switched off for testing (?nowebgl=1). ${joinText(NO_WEBGL)}` : joinText(NO_WEBGL))
       ) : (
         <SceneBoundary fallback={(msg) => flat(`3D drawing failed to start (${msg}).`)}>
           <div className="cloud-stage">
@@ -740,6 +742,7 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
               {starXyz && <TestRowStar xyz={starXyz} color={starColor} radius={radius} />}
               <Picker positions={positions} visible={visible} onHover={onHover} onPick={onPick} />
               <OrbitControls makeDefault enableDamping={false} />
+              <TourCamera />
               {showFps && <FpsCounter target={fpsRef} />}
             </Canvas>
             {active === "pca" &&

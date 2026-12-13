@@ -318,3 +318,21 @@ On this connection today jsDelivr was fast and steady (the 23–80 s loads and t
 - Headers from `public/_headers`: `/`, `/sw.js` and `/manifest.webmanifest` get `Cache-Control: no-cache`; `/assets/*`, `/pyodide/*` and `/duckdb/*` get `public, max-age=31536000, immutable`.
 - Content types (set by Cloudflare from the extension): `.mjs` `text/javascript`, `.wasm` `application/wasm`, the manifest `application/manifest+json`. The DuckDB `.part` files have none, which is fine: they are fetched as bytes and joined into an `application/wasm` blob.
 - Network during the cold loads: 25–27 Pyodide requests and 5–6 DuckDB requests, all to `fathom.shiwin-dev.workers.dev`; none to jsDelivr.
+
+## M8a: onnxruntime `.wasm` out of the precache (M7b carry-over), CSV findings
+
+**Change:** the onnxruntime `.wasm` (14.2 MiB) is no longer precached on the first visit. It has its own versioned runtime cache, `fathom-ort-1.31.1` (`CacheFirst`), which the page fills after Python is ready, and the offline status counts it with the ONNX exporter. Precache: 21 entries, 2.0 MiB (was 19 entries, 16.0 MiB). The two sample CSVs and their `LICENSES.md` are precached.
+
+**Cold loads of the live site** (same method as M7b: fresh profile, HTTP cache disabled, headless Edge, navigation to "Python ready"; both runs on 2026-12-12, about an hour apart):
+
+| Build | Precache | Min | Median | Max | Runs |
+|---|---|---|---|---|---|
+| `0417dec` (before) | 16.0 MiB, includes ORT `.wasm` | 29.3 s | 30.9 s | 34.1 s | 5 of 5 ready |
+| `c0e2710` (after) | 2.0 MiB | 28.2 s | 28.8 s | 29.0 s | 5 of 5 ready |
+
+About 2 s faster at the median, with a much narrower spread. This connection was slower today than on the M7b day (21.3 s median then), and the two runs could not be interleaved (only one build is live at a time), so part of the gap may be network variance. Kept, because it also stops downloading 14 MB on the first visit for anyone who never exports ONNX. Checked in the preview: after "Python ready" the `fathom-ort-1.31.1` cache holds the `.wasm`, and the status reads "Ready to work offline (Python cached)".
+
+**CSV findings:**
+- **DuckDB-WASM (1.33.1-dev57.0) does not reject malformed CSVs.** With a ragged row or an unclosed quote, its sniffer picks another reading and reports success. Examples: a file whose 7th line had 5 values loaded as 1 row × 5 unnamed columns; a ragged file loaded as one column with `|` as the delimiter; `header=true, strict_mode=true` with a pinned delimiter gave 0 rows and no error. Fix: `src/data/csvShape.ts` scans the bytes once before DuckDB (quote-aware; delimiter from the header line) and the app names the line ("line 4 has 2 values, but the header (line 1) has 3", or the line where a quote is never closed). It takes about 0.5 s for 100 MB.
+- **"NA" handling differs between the engines.** DuckDB's `read_csv` treats only empty fields as missing; pandas (used for training) also treats `NA`, `N/A`, `null` and others as missing. The Penguins sample was converted (`NA` → empty field, 19 cells), so both engines agree on it. For a user's CSV with `NA` text, the profile shows a text column while Python sees numbers with gaps. Not changed in M8a.
+- pandas reads the file with a comma delimiter, while DuckDB sniffs `;`, tab or `|` too. A semicolon CSV therefore profiles correctly but would not train correctly. Not changed in M8a.

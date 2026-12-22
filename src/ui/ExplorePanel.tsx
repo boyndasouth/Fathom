@@ -8,6 +8,7 @@ import { newJobId, runJob } from "../worker/client";
 import { isProjectPayload, type ProjectMethod, type ProjectPayload } from "../worker/protocol";
 import { runUmap, type UmapRun } from "../worker/umapClient";
 import Explainer from "./Explainer";
+import RegressionHolding from "./RegressionHolding";
 
 const DataCloud = lazy(() => import("../scenes/DataCloud"));
 
@@ -143,6 +144,15 @@ const runId = (pf: PreflightState) => {
 export default function ExplorePanel() {
   const pf = useStore((s) => s.preflight);
   if (pf.kind !== "done") return null;
+  // M10a: no 3D requests for a regression target until M10b.
+  if (pf.task === "regression") {
+    return (
+      <section className="explore-panel explore-holding">
+        <h2>Explore your data</h2>
+        <RegressionHolding stage="explore" />
+      </section>
+    );
+  }
   return (
     <section className="explore-panel">
       <h2>Explore your data</h2>

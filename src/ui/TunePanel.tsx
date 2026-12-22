@@ -1,13 +1,16 @@
 // M6b "Tune": try a grid of settings for one model family and watch the cross-validated score fill
 // in as a 3D terrain. The 3D code is loaded only when a tune starts.
 import { lazy, Suspense, useEffect, useState } from "react";
-import { optimisticNote, skippedNote, terrainCheckCode, tickText } from "../data/terrain";
+import { fmtAmount } from "../data/leaderboard";
+import { optimisticNote, skippedNote, terrainCheckCode, terrainScoreLabel, tickText, trialNums } from "../data/terrain";
 import { runTune, TUNE_BUDGET } from "../data/tune";
 import { pythonBusy, useStore } from "../state/store";
 import { TUNE_FAMILIES, type TuneFamily } from "../worker/protocol";
 import Explainer from "./Explainer";
 
 const Terrain = lazy(() => import("../scenes/Terrain"));
+
+const fmt3 = (x: number | undefined) => (x === undefined ? "–" : x.toFixed(3));
 
 const FAMILY_LABEL: Record<TuneFamily, string> = {
   tree: "Decision tree (fastest)",
@@ -46,6 +49,9 @@ export default function TunePanel() {
   const untuned = done && search.kind === "done" ? search.payload.results.find((r) => r.modelId === done.family) : undefined;
   const stale = tune.kind === "done" && (search.kind !== "done" || search.runId !== tune.runId);
   const bestTrial = done?.best ? done.trials.find((t) => t.i === done.best!.i && t.j === done.best!.j) : undefined;
+  // M10a: the height is CV R² for a regression terrain.
+  const scoreLabel = terrainScoreLabel(done ?? live?.start);
+  const target = useStore.getState().targetColumn ?? "target";
 
   return (
     <section className="tune-panel">
@@ -53,8 +59,8 @@ export default function TunePanel() {
       <Explainer scene="terrain" />
       <p className="hint">
         Every model has settings (hyperparameters), like how deep a tree may grow. Fathom tries a grid of two settings for one model, scores each
-        with {3}-fold cross-validation on up to 5,000 training rows, and draws the scores as a landscape: higher ground is a better score. Held-out
-        rows are never used.
+        with {3}-fold cross-validation on up to 5,000 training rows, and draws the scores as a landscape: higher ground is a better score
+        {scoreLabel === "R²" ? " (height = R², because this is regression)" : ""}. Held-out rows are never used.
       </p>
       <div className="search-row">
         <label>
@@ -99,7 +105,7 @@ export default function TunePanel() {
 
       {axes && (
         <Suspense fallback={<p className="busy">Loading the 3D viewer…</p>}>
-          <Terrain x={axes.x} y={axes.y} trials={trials} total={axes.total} />
+          <Terrain x={axes.x} y={axes.y} trials={trials} total={axes.total} scoreLabel={scoreLabel} />
         </Suspense>
       )}
 
@@ -122,13 +128,29 @@ export default function TunePanel() {
                     .map(([k, v]) => `${k} = ${tickText(v)}`)
                     .join(", ")}
                 </strong>{" "}
-                (CV F1 {bestTrial.cvF1.toFixed(3)}). Held-out F1: tuned <strong>{done.tuned.holdout!.f1.toFixed(3)}</strong>
-                {untuned?.holdout && (
+                (CV {scoreLabel} {trialNums(bestTrial).score.toFixed(3)}).{" "}
+                {done.tuned.task === "regression" ? (
                   <>
-                    , Fathom&apos;s default {untuned.label.toLowerCase()} <strong>{untuned.holdout.f1.toFixed(3)}</strong>
+                    Held-out RMSE (in “{target}” units, lower is better): tuned <strong>{fmtAmount(done.tuned.holdout?.rmse)}</strong>
+                    {untuned?.task === "regression" && untuned.holdout && (
+                      <>
+                        , Fathom&apos;s default {untuned.label.toLowerCase()} <strong>{fmtAmount(untuned.holdout.rmse)}</strong>
+                      </>
+                    )}
+                    . Held-out R²: tuned <strong>{fmt3(done.tuned.holdout?.r2)}</strong>
+                    {untuned?.task === "regression" && untuned.holdout && <>, default {fmt3(untuned.holdout.r2)}</>}.
+                  </>
+                ) : (
+                  <>
+                    Held-out F1: tuned <strong>{done.tuned.holdout!.f1.toFixed(3)}</strong>
+                    {untuned?.task !== "regression" && untuned?.holdout && (
+                      <>
+                        , Fathom&apos;s default {untuned.label.toLowerCase()} <strong>{untuned.holdout.f1.toFixed(3)}</strong>
+                      </>
+                    )}
+                    .
                   </>
                 )}
-                .
               </p>
               <p className="hint">{optimisticNote(done.trials.length)}</p>
               {stale ? (

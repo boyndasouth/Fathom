@@ -15,6 +15,11 @@ dict (see src/worker/protocol.ts).
   it is a little optimistic; the UI says so. A family's "refit" settings replace the speed-only
   "fixed" ones for that final model (the forest is tuned with 30 trees and refitted with 50, as the
   default forest on the leaderboard is).
+
+Regression (M10a): the same grids with the regressor classes; the height is CV R² instead of F1,
+rows and folds are stratified on target quantile bins, and trials carry
+{task: "regression", score, scoreStd, trainScore, scoreLabel: "R²"} instead of cvF1/cvF1Std/trainF1.
+Classification trials and payloads are exactly as before M10.
 """
 
 from __future__ import annotations
@@ -30,8 +35,10 @@ from sklearn.pipeline import Pipeline
 from .explain import error_summary
 from .preflight import labels
 from .preprocess import fitted_preprocessor
-from .search import (LABELS, SearchError, _mean_scores, _round, make_estimator, score, search_rows,
-                     shown_params)
+from .regression import (fold_count, mean_reg_scores, reg_error_summary, reg_scores, regression_folds,
+                         regression_rows)
+from .search import (SEARCH_MAX_ROWS, SearchError, _mean_scores, _round, is_regression, labels_for, make_estimator, score,
+                     search_rows, shown_params)
 
 # At most this many training rows are used for the terrain's cross-validation.
 TERRAIN_MAX_ROWS = 5_000
@@ -126,30 +133,45 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
     y_axis = {"name": spec["y"]["name"], "values": [_num(v) for v in ys], "log": bool(spec["y"]["log"])}
 
     df, target, seed = state["df"], state["target"], int(state["seed"])
+    reg = is_regression(state)
+    task = "regression" if reg else "classification"
     train_idx, test_idx = (np.asarray(a) for a in state["split"])
-    y_all = labels(df[target])
+    y_all = df[target].to_numpy(dtype=np.float64) if reg else labels(df[target])
     X_all = df.drop(columns=[target])
-    rows = terrain_rows(train_idx, y_all, seed)
-    X, y = X_all.iloc[rows], y_all[rows]
-    counts = np.unique(y, return_counts=True)[1]
-    if len(counts) < 2:
-        raise SearchError("The training rows contain only one class, so there is nothing to tune.")
-    folds = min(max(2, int(cv_folds)), int(counts.min()))
-    if folds < 2:
-        raise SearchError("A class has too few training rows to cross-validate. Merge it with another class or add rows.")
-    splits = list(StratifiedKFold(n_splits=folds, shuffle=True, random_state=seed).split(X, y))
+    if reg:
+        rows = regression_rows(train_idx, y_all, seed, TERRAIN_MAX_ROWS)
+        X, y = X_all.iloc[rows], y_all[rows]
+        if len(np.unique(y)) < 2:
+            raise SearchError("Every training row has the same target value, so there is nothing to tune.")
+        folds = fold_count(len(rows), max(2, int(cv_folds)))
+        if folds < 2:
+            raise SearchError("Too few training rows to cross-validate. Add rows.")
+        splits = regression_folds(y, folds, seed)
+    else:
+        rows = terrain_rows(train_idx, y_all, seed)
+        X, y = X_all.iloc[rows], y_all[rows]
+        counts = np.unique(y, return_counts=True)[1]
+        if len(counts) < 2:
+            raise SearchError("The training rows contain only one class, so there is nothing to tune.")
+        folds = min(max(2, int(cv_folds)), int(counts.min()))
+        if folds < 2:
+            raise SearchError("A class has too few training rows to cross-validate. Merge it with another class or add rows.")
+        splits = list(StratifiedKFold(n_splits=folds, shuffle=True, random_state=seed).split(X, y))
     shared = fitted_preprocessor(state)
     folds_data = fold_features(state["transformer"], X, y, splits)
 
-    base = make_estimator(family, seed)
+    base = make_estimator(family, seed, task)
     base.set_params(**spec["fixed"])
     order = trial_order(len(xs), len(ys), seed)
     total = len(order)
-    on_trial("Tuning: starting", 0.0, {"kind": "terrainStart", "family": family, "x": x_axis, "y": y_axis,
+    tag = {"task": "regression", "scoreLabel": "R²"} if reg else {}
+    on_trial("Tuning: starting", 0.0, {"kind": "terrainStart", "family": family, **tag, "x": x_axis, "y": y_axis,
                                        "total": total, "rows": int(len(rows)), "cvFolds": folds})
+    score_fn = reg_scores if reg else score
+    key = "r2" if reg else "f1"
 
     # The final refit uses the main search's rows (≤ 10,000): roughly this many terrain folds of work.
-    srows = search_rows(train_idx, y_all, seed)
+    srows = regression_rows(train_idx, y_all, seed, SEARCH_MAX_ROWS) if reg else search_rows(train_idx, y_all, seed)
     refit_factor = len(srows) / max(1, len(rows) * (folds - 1) / folds)
 
     trials: list[dict] = []
@@ -167,23 +189,32 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
         fold_scores, train_f1 = [], []
         for X_tr, y_tr, X_va, y_va in folds_data:
             fitted = clone(est).fit(X_tr, y_tr)
-            fold_scores.append(score(fitted, X_va, y_va))
-            train_f1.append(score(fitted, X_tr, y_tr)["f1"])
+            fold_scores.append(score_fn(fitted, X_va, y_va))
+            train_f1.append(score_fn(fitted, X_tr, y_tr)[key])
         secs = clock() - s0
         spent += secs
-        f1s = [f["f1"] for f in fold_scores]
-        trial = {"kind": "trial", "family": family, "i": int(i), "j": int(j), "params": params,
-                 "cvF1": round(float(np.mean(f1s)), 6), "cvF1Std": round(float(np.std(f1s)), 6),
-                 "trainF1": round(float(np.mean(train_f1)), 6), "seconds": round(secs, 3)}
-        full_scores[(i, j)] = _mean_scores(fold_scores)
+        f1s = [f[key] for f in fold_scores]
+        if reg:
+            trial = {"kind": "trial", "family": family, "task": "regression", "i": int(i), "j": int(j),
+                     "params": params, "score": round(float(np.mean(f1s)), 6),
+                     "scoreStd": round(float(np.std(f1s)), 6), "trainScore": round(float(np.mean(train_f1)), 6),
+                     "scoreLabel": "R²", "seconds": round(secs, 3)}
+            full_scores[(i, j)] = {**mean_reg_scores(fold_scores),
+                                   "rmseStd": float(np.std([f["rmse"] for f in fold_scores]))}
+        else:
+            trial = {"kind": "trial", "family": family, "i": int(i), "j": int(j), "params": params,
+                     "cvF1": round(float(np.mean(f1s)), 6), "cvF1Std": round(float(np.std(f1s)), 6),
+                     "trainF1": round(float(np.mean(train_f1)), 6), "seconds": round(secs, 3)}
+            full_scores[(i, j)] = _mean_scores(fold_scores)
         trials.append(trial)
         on_trial(f"Tuning: {len(trials)} of {total} settings", round(100 * len(trials) / total, 1), trial)
 
     skipped = total - len(trials)
-    payload = {"kind": "terrain", "family": family, "x": x_axis, "y": y_axis, "trials": trials,
+    payload = {"kind": "terrain", "family": family, **tag, "x": x_axis, "y": y_axis, "trials": trials,
                "skipped": int(skipped), "rows": int(len(rows)), "cvFolds": folds}
+    best_key = "score" if reg else "cvF1"
     if trials:
-        best = max(trials, key=lambda t: (t["cvF1"], -t["j"], -t["i"]))
+        best = max(trials, key=lambda t: (t[best_key], -t["j"], -t["i"]))
         payload["best"] = {"i": best["i"], "j": best["j"]}
         on_trial("Tuning: refitting the best settings", 100.0)
         m0 = clock()
@@ -196,8 +227,25 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
         model_id = f"{family}_tuned"
         state.setdefault("models", {})[model_id] = final
         cv = full_scores[(best["i"], best["j"])]
+        note = " ".join(filter(None, [f"Best of {len(trials)} settings tried on the terrain; its CV score is a little optimistic.",
+                                      spec.get("refit_note")]))
+        if reg:
+            payload["tuned"] = {
+                "task": "regression", "modelId": model_id, "family": family,
+                "label": f"{labels_for(task)[family]} (tuned)",
+                "params": {**shown_params(family, est, task), **best["params"]},
+                "status": "done", "note": note,
+                "cv": _round({k: cv[k] for k in ("r2", "rmse", "mae")}), "cvRmseStd": round(cv["rmseStd"], 6),
+                "trainR2": best["trainScore"], "overfitGap": round(best["trainScore"] - cv["r2"], 6),
+                "holdout": _round(reg_scores(final, X_hold, y_hold)),
+                "errors": reg_error_summary(model_id, final, X_hold, y_hold, hold_ids),
+                "fitSeconds": round(best["seconds"] + clock() - m0, 3),
+            }
+            state.setdefault("results", {})[model_id] = payload["tuned"]
+            payload["seconds"] = round(clock() - t0, 2)
+            return payload
         payload["tuned"] = {
-            "modelId": model_id, "family": family, "label": f"{LABELS[family]} (tuned)",
+            "modelId": model_id, "family": family, "label": f"{labels_for(task)[family]} (tuned)",
             "params": {**shown_params(family, est), **best["params"]},
             "status": "done",
             "note": " ".join(filter(None, [f"Best of {len(trials)} settings tried on the terrain; its CV score is a little optimistic.",
@@ -211,3 +259,4 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
         state.setdefault("results", {})[model_id] = payload["tuned"]
     payload["seconds"] = round(clock() - t0, 2)
     return payload
+

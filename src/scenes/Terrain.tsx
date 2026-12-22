@@ -9,8 +9,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import * as THREE from "three";
 import { pickNearest, throttle } from "../data/cloud";
 import { devShowFps } from "../data/devFlags";
-import { axisTitle, bestTrial, cellKey, finishedQuads, GAP_LEGEND, gapColor, gridPos, heightScale, tickText, type HeightScale } from "../data/terrain";
-import type { TerrainAxis, TrialResult } from "../worker/protocol";
+import { axisTitle, bestTrial, cellKey, finishedQuads, GAP_LEGEND, gapColor, gridPos, heightScale, tickText, trialNums, type HeightScale } from "../data/terrain";
+import type { AnyTrialResult, TerrainAxis } from "../worker/protocol";
 
 const CANVAS_HEIGHT = 460;
 const POP_MS = 300;
@@ -24,19 +24,27 @@ const gapThree = (gap: number) => new THREE.Color().setRGB(...gapColor(gap), THR
 export interface TerrainProps {
   x: TerrainAxis;
   y: TerrainAxis;
-  trials: TrialResult[];
+  trials: AnyTrialResult[];
   /** Total settings on the grid. */
   total: number;
+  /** M10a: what the height is: CV F1, or CV R² for regression. */
+  scoreLabel?: "F1" | "R²";
 }
 
 interface Placed {
-  trial: TrialResult;
+  trial: AnyTrialResult;
   pos: [number, number, number];
 }
 
-function place(trials: readonly TrialResult[], x: TerrainAxis, y: TerrainAxis, hs: HeightScale): Placed[] {
-  return trials.map((t) => ({ trial: t, pos: [gridPos(t.i, x.values.length), hs.height(t.cvF1), gridPos(t.j, y.values.length)] }));
+function place(trials: readonly AnyTrialResult[], x: TerrainAxis, y: TerrainAxis, hs: HeightScale): Placed[] {
+  return trials.map((t) => ({ trial: t, pos: [gridPos(t.i, x.values.length), hs.height(trialNums(t).score), gridPos(t.j, y.values.length)] }));
 }
+
+/** Overfit gap of a trial: train score − CV score (F1, or R² for regression). */
+const trialGap = (t: AnyTrialResult) => {
+  const n = trialNums(t);
+  return n.train - n.score;
+};
 
 // ---------------------------------------------------------------- 3D parts
 
@@ -49,7 +57,7 @@ function Surface({ placed, nx, ny }: { placed: Placed[]; nx: number; ny: number 
     const corner = (i: number, j: number) => {
       const p = byCell.get(cellKey(i, j, nx))!;
       pos.push(...p.pos);
-      const c = gapThree(p.trial.trainF1 - p.trial.cvF1);
+      const c = gapThree(trialGap(p.trial));
       col.push(c.r, c.g, c.b);
     };
     for (const [i, j] of quads) {
@@ -91,7 +99,7 @@ function TrialSpheres({ placed }: { placed: Placed[] }) {
       const r = SPHERE_R * (t < 1 ? 1.4 * Math.sin((t * Math.PI) / 2) : 1);
       m.makeScale(r, r, r).setPosition(...p.pos);
       mesh.setMatrixAt(k, m);
-      mesh.setColorAt(k, gapThree(p.trial.trainF1 - p.trial.cvF1));
+      mesh.setColorAt(k, gapThree(trialGap(p.trial)));
     });
     mesh.count = placed.length;
     mesh.instanceMatrix.needsUpdate = true;
@@ -215,10 +223,10 @@ const fmtParams = (p: Record<string, number>) =>
     .map(([k, v]) => `${k} = ${tickText(v)}`)
     .join(", ");
 
-export default function Terrain({ x, y, trials, total }: TerrainProps) {
+export default function Terrain({ x, y, trials, total, scoreLabel = "F1" }: TerrainProps) {
   const nx = x.values.length;
   const ny = y.values.length;
-  const hs = useMemo(() => heightScale(trials.map((t) => t.cvF1)), [trials]);
+  const hs = useMemo(() => heightScale(trials.map((t) => trialNums(t).score), scoreLabel), [trials, scoreLabel]);
   const placed = useMemo(() => place(trials, x, y, hs), [trials, x, y, hs]);
   const best = useMemo(() => bestTrial(trials), [trials]);
   const bestPos = best ? placed.find((p) => p.trial === best)?.pos : undefined;
@@ -233,9 +241,13 @@ export default function Terrain({ x, y, trials, total }: TerrainProps) {
     y.values.forEach((v, j) => out.push({ text: tickText(v), at: [0.58, 0, gridPos(j, ny)], cls: "terrain-tick" }));
     out.push({ text: axisTitle(x), at: [0, -0.02, 0.72], cls: "terrain-axis" });
     out.push({ text: axisTitle(y), at: [0.78, -0.02, 0], cls: "terrain-axis" });
-    out.push({ text: "CV F1 (higher is better)", at: [-0.5, 0.66, -0.5], cls: "terrain-axis" });
+    out.push({
+      text: scoreLabel === "R²" ? "Height = R², higher is better" : "CV F1 (higher is better)",
+      at: [-0.5, 0.66, -0.5],
+      cls: "terrain-axis",
+    });
     return out;
-  }, [x, y, nx, ny]);
+  }, [x, y, nx, ny, scoreLabel]);
 
   const shiftedLabels = useMemo(() => labels.map((l) => ({ ...l, at: lower(l.at) })), [labels]);
   const shiftedPlaced = useMemo(() => placed.map((p) => ({ ...p, pos: lower(p.pos) })), [placed]);
@@ -248,7 +260,7 @@ export default function Terrain({ x, y, trials, total }: TerrainProps) {
           <span className="gap-swatch" style={{ background: "linear-gradient(to right, #56B4E9, #d6261a)" }} /> {GAP_LEGEND}
         </span>
         <span>
-          {trials.length} of {total} settings finished{best && ` · best so far: ${fmtParams(best.params)}, CV F1 ${best.cvF1.toFixed(3)}`}
+          {trials.length} of {total} settings finished{best && ` · best so far: ${fmtParams(best.params)}, CV ${scoreLabel} ${trialNums(best).score.toFixed(3)}`}
         </span>
       </div>
       <div className="cloud-stage">
@@ -281,7 +293,8 @@ export default function Terrain({ x, y, trials, total }: TerrainProps) {
           <div className="cloud-tooltip terrain-tooltip" style={{ left: hover.x + 12, top: hover.y + 12 }}>
             <strong>{fmtParams(hovered.params)}</strong>
             <br />
-            CV F1 {hovered.cvF1.toFixed(3)} ± {hovered.cvF1Std.toFixed(3)} · train F1 {hovered.trainF1.toFixed(3)}
+            CV {scoreLabel} {trialNums(hovered).score.toFixed(3)} ± {trialNums(hovered).std.toFixed(3)} · train {scoreLabel}{" "}
+            {trialNums(hovered).train.toFixed(3)}
             <br />
             {hovered.seconds.toFixed(1)} s{hovered === best && " · best so far"}
           </div>

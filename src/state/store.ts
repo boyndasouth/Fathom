@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import { detectTask, guessTarget, type DatasetProfile, type TaskType } from "../data/profile";
 import { mergePartial, rankResults, searchCheckCode } from "../data/leaderboard";
-import type { CellValue, ModelResult, PreflightPayload, SearchPayload, TerrainPayload, TerrainStart, TrialResult, TuneFamily } from "../worker/protocol";
+import { taskOf } from "../worker/protocol";
+import type { AnyModelResult, AnySearchPayload, AnyTerrainPayload, AnyTrialResult, CellValue, PreflightPayload, TerrainStart, TuneFamily } from "../worker/protocol";
 import type { StallReason } from "../worker/watchdog";
 
 export type WorkerStatus =
@@ -21,6 +22,8 @@ export type PreflightState =
       checkCode: string;
       droppedMissingTarget: number;
       sampled: boolean;
+      /** M10a: the task Python ran the checks for (training and tuning use the same). */
+      task: TaskType;
     }
   | { kind: "error"; message: string };
 
@@ -31,15 +34,15 @@ export type SearchState =
       stage: string;
       pct: number;
       /** Finished models so far, in arrival order (the table ranks them). */
-      partials: ModelResult[];
+      partials: AnyModelResult[];
       /** performance.now() when the search started, for the elapsed timer. */
       startedAt: number;
       cvFolds: number;
     }
   /** `runId`: the run's start time. Adding a tuned model changes `payload` but keeps `runId`
    *  (the other fitted models in Python are unchanged, so boundary and explanation caches stay valid). */
-  | { kind: "done"; payload: SearchPayload; checkCode: string; runId: number }
-  | { kind: "error"; message: string; partials: ModelResult[] };
+  | { kind: "done"; payload: AnySearchPayload; checkCode: string; runId: number }
+  | { kind: "error"; message: string; partials: AnyModelResult[] };
 
 /** M6b: tuning one family on the hyperparameter terrain. `runId`: the search it was started after. */
 export type TuneState =
@@ -51,11 +54,11 @@ export type TuneState =
       stage: string;
       pct: number;
       start: TerrainStart | null;
-      trials: TrialResult[];
+      trials: AnyTrialResult[];
       runId: number;
     }
-  | { kind: "done"; payload: TerrainPayload; runId: number; added: boolean }
-  | { kind: "error"; family: TuneFamily; message: string; start: TerrainStart | null; trials: TrialResult[] };
+  | { kind: "done"; payload: AnyTerrainPayload; runId: number; added: boolean }
+  | { kind: "error"; family: TuneFamily; message: string; start: TerrainStart | null; trials: AnyTrialResult[] };
 
 /** M7a: a hand-entered row from the test-a-row form, drawn as a star in the 3D cloud (PCA view). */
 export interface TestRowMark {
@@ -86,7 +89,12 @@ interface FathomState {
   file: LoadedFile | null;
   profile: DatasetProfile | null;
   targetColumn: string | null;
+  /** The task used: the user's override (M10a) when set, otherwise the detected one. */
   taskType: TaskType | null;
+  /** What the target picker's rule detects for the target column (M10a). */
+  detectedTask: TaskType | null;
+  /** M10a "Treat as": the user's choice, or null to follow the detection. Reset when the target changes. */
+  taskOverride: TaskType | null;
   seed: number;
   sampled: boolean;
   /** Fingerprint of the sampled rows: same file + same seed must give the same value. */
@@ -111,14 +119,16 @@ interface FathomState {
   /** Same file, new profile (sample on/off): keeps the chosen target if it still exists. */
   setProfile(profile: DatasetProfile, sampleId: string | null): void;
   setTarget(name: string): void;
+  /** M10a: treat the target as categories or numbers. Clears checks and models (Python must reload). */
+  setTask(task: TaskType): void;
   /** Also clears any leaderboard: new checks mean new data in Python. */
   setPreflight(p: PreflightState): void;
   setSearch(s: SearchState): void;
   /** Search progress; a `partial` result is merged into the running leaderboard. */
-  searchProgress(stage: string, pct: number, partial?: ModelResult): void;
+  searchProgress(stage: string, pct: number, partial?: AnyModelResult): void;
   setTune(t: TuneState): void;
   /** A terrain partial: the start message or one finished trial. */
-  tuneProgress(stage: string, pct: number, part?: { start?: TerrainStart; trial?: TrialResult }): void;
+  tuneProgress(stage: string, pct: number, part?: { start?: TerrainStart; trial?: AnyTrialResult }): void;
   /** Put the finished tune's model on the leaderboard (same search run only). Returns false if it can't. */
   addTunedToLeaderboard(): boolean;
   setSelectedRow(row: Record<string, CellValue> | null): void;
@@ -139,6 +149,8 @@ export const useStore = create<FathomState>()((set, get) => ({
   profile: null,
   targetColumn: null,
   taskType: null,
+  detectedTask: null,
+  taskOverride: null,
   seed: 42,
   sampled: false,
   sampleId: null,
@@ -165,6 +177,8 @@ export const useStore = create<FathomState>()((set, get) => ({
       sampleId: null,
       targetColumn,
       taskType: taskFor(profile, targetColumn),
+      detectedTask: taskFor(profile, targetColumn),
+      taskOverride: null,
       busy: null,
       error: null,
       preflight: { kind: "idle" },
@@ -177,12 +191,17 @@ export const useStore = create<FathomState>()((set, get) => ({
   setProfile: (profile, sampleId) => {
     const prev = get().targetColumn;
     const targetColumn = profile.columns.some((c) => c.name === prev) ? prev : guessTarget(profile) || null;
+    // Same target column: keep the user's "Treat as" choice (only the sample changed).
+    const taskOverride = targetColumn === prev ? get().taskOverride : null;
+    const detectedTask = taskFor(profile, targetColumn);
     set({
       profile,
       sampled: profile.sampled,
       sampleId,
       targetColumn,
-      taskType: taskFor(profile, targetColumn),
+      detectedTask,
+      taskOverride,
+      taskType: targetColumn ? (taskOverride ?? detectedTask) : null,
       busy: null,
       error: null,
       preflight: { kind: "idle" },
@@ -193,11 +212,17 @@ export const useStore = create<FathomState>()((set, get) => ({
     });
   },
   clearFile: (error) =>
-    set({ file: null, profile: null, targetColumn: null, taskType: null, sampled: false, sampleId: null, busy: null, error, preflight: { kind: "idle" }, search: { kind: "idle" }, tune: { kind: "idle" }, selectedRow: null, testRow: null }),
+    set({ file: null, profile: null, targetColumn: null, taskType: null, detectedTask: null, taskOverride: null, sampled: false, sampleId: null, busy: null, error, preflight: { kind: "idle" }, search: { kind: "idle" }, tune: { kind: "idle" }, selectedRow: null, testRow: null }),
   setTarget: (name) => {
     const { profile } = get();
     if (!profile) return;
-    set({ targetColumn: name, taskType: taskFor(profile, name), preflight: { kind: "idle" }, search: { kind: "idle" }, tune: { kind: "idle" }, selectedRow: null, testRow: null });
+    const detectedTask = taskFor(profile, name);
+    set({ targetColumn: name, taskType: detectedTask, detectedTask, taskOverride: null, preflight: { kind: "idle" }, search: { kind: "idle" }, tune: { kind: "idle" }, selectedRow: null, testRow: null });
+  },
+  setTask: (task) => {
+    const { targetColumn, detectedTask, taskType } = get();
+    if (!targetColumn || task === taskType) return;
+    set({ taskType: task, taskOverride: task === detectedTask ? null : task, preflight: { kind: "idle" }, search: { kind: "idle" }, tune: { kind: "idle" }, selectedRow: null, testRow: null });
   },
   setPreflight: (preflight) => set({ preflight, search: { kind: "idle" }, tune: { kind: "idle" }, selectedRow: null, testRow: null }),
   // A new search replaces every model in Python, the tuned one included.
@@ -219,7 +244,10 @@ export const useStore = create<FathomState>()((set, get) => ({
   addTunedToLeaderboard: () => {
     const { tune, search } = get();
     if (tune.kind !== "done" || tune.added || !tune.payload.tuned || search.kind !== "done" || search.runId !== tune.runId) return false;
-    const payload: SearchPayload = { ...search.payload, results: rankResults(mergePartial(search.payload.results, tune.payload.tuned)) };
+    const tuned = tune.payload.tuned;
+    if (taskOf(tuned) !== taskOf(search.payload)) return false;
+    const results = rankResults(mergePartial<AnyModelResult>(search.payload.results, tuned));
+    const payload = { ...search.payload, results } as AnySearchPayload;
     set({ search: { ...search, payload, checkCode: searchCheckCode(payload) }, tune: { ...tune, added: true } });
     return true;
   },

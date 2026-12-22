@@ -35,7 +35,8 @@ export const gridFor = (mode: BoundaryMode, fine: boolean) => (mode === "boundar
 export function useBoundaries(pca: ProjectPayload): BoundaryControlsState {
   const search = useStore((s) => s.search);
   const busy = useStore(pythonBusy);
-  const searchPayload: SearchPayload | null = search.kind === "done" ? search.payload : null;
+  // Boundaries are classification only (M10a); a regression search never reaches the 3D view.
+  const searchPayload: SearchPayload | null = search.kind === "done" && search.payload.task !== "regression" ? search.payload : null;
   // The search run: adding a tuned model changes the payload but not the run (other models are unchanged).
   const runId = search.kind === "done" ? search.runId : null;
   const models = useMemo(() => (searchPayload ? searchPayload.results.filter((r) => r.status === "done") : []), [searchPayload]);

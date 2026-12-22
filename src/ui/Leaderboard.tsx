@@ -2,14 +2,16 @@ import { useEffect, useState } from "react";
 import {
   BUDGET,
   FAMILY_CHOICES,
+  familyChoices,
   FOLD_CHOICES,
+  fmtAmount,
   isOverfit,
   OVERFIT_GAP,
   rankResults,
 } from "../data/leaderboard";
 import { runSearch } from "../data/search";
 import { useStore } from "../state/store";
-import type { ModelResult, SearchFamily, SearchPayload } from "../worker/protocol";
+import type { AnyModelResult, AnySearchPayload, ModelResult, RegModelResult, SearchFamily, Task } from "../worker/protocol";
 
 const fmt = (x: number | null | undefined, digits = 3) => (x === null || x === undefined ? "–" : x.toFixed(digits));
 
@@ -62,6 +64,94 @@ function ResultRow({ r, rank }: { r: ModelResult; rank: number | null }) {
   );
 }
 
+/** M10a: one regression row. Errors are in the target's units; R² is 1 for perfect, 0 for "no better than the average". */
+function RegResultRow({ r, rank, target }: { r: RegModelResult; rank: number | null; target: string }) {
+  const baseline = r.family === "baseline";
+  if (r.status !== "done" || !r.cv) {
+    return (
+      <tr className={`model-${r.status}`}>
+        <td className="num">–</td>
+        <th scope="row">{r.label}</th>
+        <td colSpan={5} className="model-note">
+          {r.status === "skipped_budget" ? "Skipped. " : "Failed. "}
+          {r.note}
+        </td>
+      </tr>
+    );
+  }
+  return (
+    <tr className={baseline ? "model-baseline" : undefined}>
+      <td className="num">{rank}</td>
+      <th scope="row">
+        {r.label}
+        {isOverfit(r) && (
+          <span
+            className="badge badge-warn"
+            title={`Training-row R² ${fmt(r.trainR2)} vs cross-validation R² ${fmt(r.cv.r2)}: a gap over ${OVERFIT_GAP.toFixed(2)}.`}
+          >
+            Scores much better on data it has seen: may be memorising
+          </span>
+        )}
+        {baseline && <div className="hint">Always guesses the average of “{target}”. No skill: the error to beat.</div>}
+      </th>
+      <td className="num">
+        {fmtAmount(r.cv.rmse)} <span className="std">± {fmtAmount(r.cvRmseStd)}</span>
+      </td>
+      <td className="num">{fmt(r.cv.r2)}</td>
+      <td className="num">{fmtAmount(r.cv.mae)}</td>
+      <td className="num">{fmtAmount(r.holdout?.rmse)}</td>
+      <td className="num">{r.fitSeconds === undefined ? "–" : `${r.fitSeconds.toFixed(1)} s`}</td>
+    </tr>
+  );
+}
+
+function RegResultsTable({ results, folds, rows, target }: { results: RegModelResult[]; folds: number; rows: number | null; target: string }) {
+  const ranked = rankResults(results);
+  const doneCount = ranked.filter((r) => r.status === "done").length;
+  return (
+    <>
+      <p className="ranked-by">
+        Ranked by RMSE: the typical size of an error, in “{target}” units, averaged over {folds} folds
+        {rows === null ? "" : ` on ${rows.toLocaleString("en-US")} rows`}. Lower is better.
+      </p>
+      <div className="table-wrap">
+        <table className="columns leaderboard">
+          <thead>
+            <tr>
+              <th className="num">Rank</th>
+              <th>Model</th>
+              <th className="num" title={`Root mean squared error in cross-validation, in “${target}” units. Big errors count extra. 0 is perfect.`}>
+                RMSE (CV) ± spread
+              </th>
+              <th className="num" title="R² in cross-validation: 1 is perfect, 0 is no better than always guessing the average, below 0 is worse than that.">
+                R² (CV)
+              </th>
+              <th className="num" title={`Mean absolute error in cross-validation: the average miss, in “${target}” units.`}>MAE (CV)</th>
+              <th className="num" title={`RMSE on the 20% of rows kept aside and never used during the search, in “${target}” units.`}>
+                RMSE on test rows
+              </th>
+              <th className="num" title="Time for all folds plus the final fit.">Training time</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ranked.map((r, i) => (
+              <RegResultRow key={r.modelId} r={r} rank={i < doneCount ? i + 1 : null} target={target} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+/** Classification and regression results never mix: one search, one task. */
+function AnyResultsTable({ results, folds, rows, task, target }: { results: AnyModelResult[]; folds: number; rows: number | null; task: Task; target: string }) {
+  if (task === "regression") {
+    return <RegResultsTable results={results.filter((r): r is RegModelResult => r.task === "regression")} folds={folds} rows={rows} target={target} />;
+  }
+  return <ResultsTable results={results.filter((r): r is ModelResult => r.task !== "regression")} folds={folds} rows={rows} />;
+}
+
 function ResultsTable({ results, folds, rows }: { results: ModelResult[]; folds: number; rows: number | null }) {
   const ranked = rankResults(results);
   const doneCount = ranked.filter((r) => r.status === "done").length;
@@ -101,7 +191,7 @@ function ResultsTable({ results, folds, rows }: { results: ModelResult[]; folds:
   );
 }
 
-function TooGoodBanner({ tooGood }: { tooGood: SearchPayload["tooGood"] }) {
+function TooGoodBanner({ tooGood }: { tooGood: AnySearchPayload["tooGood"] }) {
   if (!tooGood.flagged) return null;
   return (
     <div className="finding finding-high too-good" role="alert">
@@ -122,6 +212,7 @@ export default function Leaderboard() {
   const tune = useStore((s) => s.tune);
   const worker = useStore((s) => s.workerStatus);
   const seed = useStore((s) => s.seed);
+  const target = useStore((s) => s.targetColumn) ?? "target";
   const [chosen, setChosen] = useState<Set<SearchFamily>>(
     () => new Set(FAMILY_CHOICES.filter((c) => c.defaultOn).map((c) => c.family)),
   );
@@ -136,6 +227,8 @@ export default function Leaderboard() {
     );
   }
   if (pf.kind === "error") return null;
+  const task = pf.task;
+  const choices = familyChoices(task);
 
   const running = search.kind === "running";
   const tuning = tune.kind === "running";
@@ -161,12 +254,15 @@ export default function Leaderboard() {
       <h2>Train and compare models</h2>
       <p className="hint">
         Each model is trained several times on different parts of the data and tested on the part it didn't see
-        (cross-validation). A plain “baseline” that always guesses the most common class is included so you can see
-        what no skill scores. Everything runs on your device.
+        (cross-validation).{" "}
+        {task === "regression"
+          ? `This is regression: every model predicts a number, and errors are measured in “${target}” units. A plain “baseline” that always guesses the average is included so you can see what no skill scores.`
+          : "A plain “baseline” that always guesses the most common class is included so you can see what no skill scores."}{" "}
+        Everything runs on your device.
       </p>
       <fieldset className="search-options" disabled={running}>
         <legend>Models</legend>
-        {FAMILY_CHOICES.map((c) => (
+        {choices.map((c) => (
           <label key={c.family} title={c.hint}>
             <input type="checkbox" checked={chosen.has(c.family)} onChange={() => toggle(c.family)} /> {c.label}
             {c.slowNote && <span className="hint slow-note"> ({c.slowNote})</span>}
@@ -208,7 +304,7 @@ export default function Leaderboard() {
           <div className="preflight-progress" role="status" aria-live="polite">
             <progress max={100} value={search.pct} /> {search.stage}… <ElapsedTimer since={search.startedAt} />
           </div>
-          {search.partials.length > 0 && <ResultsTable results={search.partials} folds={search.cvFolds} rows={null} />}
+          {search.partials.length > 0 && <AnyResultsTable results={search.partials} folds={search.cvFolds} rows={null} task={task} target={target} />}
         </>
       )}
       {search.kind === "error" && (
@@ -216,16 +312,18 @@ export default function Leaderboard() {
           <p className="error" role="alert">
             Training failed: {search.message}
           </p>
-          {search.partials.length > 0 && <ResultsTable results={search.partials} folds={folds} rows={null} />}
+          {search.partials.length > 0 && <AnyResultsTable results={search.partials} folds={folds} rows={null} task={task} target={target} />}
         </>
       )}
       {search.kind === "done" && (
         <>
           <TooGoodBanner tooGood={search.payload.tooGood} />
-          <ResultsTable
+          <AnyResultsTable
             results={search.payload.results}
             folds={search.payload.cvFolds}
             rows={search.payload.searchRows}
+            task={search.payload.task ?? "classification"}
+            target={target}
           />
           <p className="timing">
             Searched {search.payload.searchRows.toLocaleString("en-US")} training rows; tested on{" "}

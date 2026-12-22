@@ -22,6 +22,7 @@ import {
 import { pythonBusy, useStore } from "../state/store";
 import { newJobId, runJob } from "../worker/client";
 import { isExportPayload, isPredictRowPayload, type ExportPayload, type ModelResult } from "../worker/protocol";
+import RegressionHolding from "./RegressionHolding";
 
 type JobState = { kind: "idle" } | { kind: "running"; stage: string; pct: number } | { kind: "error"; message: string };
 
@@ -379,7 +380,17 @@ function Exporter({ models }: { models: ModelResult[] }) {
 
 export default function ExportPanel() {
   const search = useStore((s) => s.search);
-  if (search.kind !== "done") return null;
+  const pf = useStore((s) => s.preflight);
+  // M10a: export and test-a-row for regression come in M10b.
+  if (pf.kind === "done" && pf.task === "regression") {
+    return (
+      <section className="export-panel export-holding">
+        <h2>Export and test a row</h2>
+        <RegressionHolding stage="export" />
+      </section>
+    );
+  }
+  if (search.kind !== "done" || search.payload.task === "regression") return null;
   const models = search.payload.results.filter((r) => r.status === "done");
   if (models.length === 0) return null;
   return (

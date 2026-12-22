@@ -265,7 +265,7 @@ self.onmessage = (e: MessageEvent<Req>) => {
       }
       return;
     case "loadCsv":
-      void runJob(req.id, (a) => a.load_csv(req.csvText, req.targetColumn, req.seed));
+      void runJob(req.id, (a) => a.load_csv(req.csvText, req.targetColumn, req.seed, req.task ?? "classification"));
       return;
     case "preflight":
       void runJob(req.id, (a) => a.preflight((stage: string, pct: number) => progress(req.id, stage, pct)));

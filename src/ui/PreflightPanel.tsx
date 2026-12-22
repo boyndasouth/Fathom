@@ -1,4 +1,5 @@
 import { runChecks } from "../data/checks";
+import { MAX_CLASSES } from "../data/profile";
 import { useStore } from "../state/store";
 import type { ColumnPlan, Finding, Severity } from "../worker/protocol";
 
@@ -71,6 +72,7 @@ export default function PreflightPanel() {
   const profile = useStore((s) => s.profile);
   const target = useStore((s) => s.targetColumn);
   const task = useStore((s) => s.taskType);
+  const col = useStore((s) => s.profile?.columns.find((c) => c.name === s.targetColumn));
   const worker = useStore((s) => s.workerStatus);
   const busy = useStore((s) => s.busy);
   const seed = useStore((s) => s.seed);
@@ -80,15 +82,18 @@ export default function PreflightPanel() {
   const running = pf.kind === "running";
   let blocked: string | null = null;
   if (worker.kind !== "ready") blocked = "Waiting for Python to finish loading.";
-  else if (task !== "classification") blocked = "Pick a target with categories first (classification).";
+  else if (task === null) blocked = "Pick a target column first.";
+  else if (task === "classification" && col?.type === "number" && col.unique > MAX_CLASSES)
+    blocked = `“${target}” has more than ${MAX_CLASSES} different values: treat it as numbers (regression), or pick another column.`;
   else if (busy) blocked = "Wait for the file to finish loading.";
 
   return (
     <section className="preflight">
       <h2>Pre-flight checks</h2>
       <p className="hint">
-        Before training, Fathom looks for common mistakes: a column that gives away the answer, duplicate rows, ID
-        columns, rare classes, and test rows that also appear in training. Nothing is changed; you get suggestions.
+        {task === "regression"
+          ? "Before training, Fathom looks for common mistakes: a column that gives away the answer, duplicate rows, ID columns, a target with a long tail or extreme values, and test rows that also appear in training. Nothing is changed; you get suggestions."
+          : "Before training, Fathom looks for common mistakes: a column that gives away the answer, duplicate rows, ID columns, rare classes, and test rows that also appear in training. Nothing is changed; you get suggestions."}
       </p>
       <button type="button" className="primary" disabled={blocked !== null || running} onClick={() => void runChecks()}>
         {pf.kind === "done" ? "Check again" : "Check my data"}
@@ -111,6 +116,12 @@ export default function PreflightPanel() {
             <p className="notice">
               {pf.droppedMissingTarget.toLocaleString("en-US")} row{pf.droppedMissingTarget === 1 ? " has" : "s have"}{" "}
               no value in “{target}”, so {pf.droppedMissingTarget === 1 ? "it was" : "they were"} left out.
+            </p>
+          )}
+          {pf.task === "regression" && (
+            <p className="hint regression-note">
+              Checks for a number target (regression): the “rare classes” check is skipped, because a number target has no
+              classes. Fathom checks the spread of “{target}” instead (a long tail, or values far from the rest).
             </p>
           )}
           {pf.payload.findings.length === 0 ? (

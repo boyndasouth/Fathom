@@ -86,6 +86,11 @@ code { font-family: var(--font-mono); font-size: 0.9em; }
 .task { padding: 8px 12px; border-radius: 8px; }
 .task-ok { background: rgba(40, 160, 90, 0.12); }
 .task-warn { background: rgba(220, 160, 30, 0.18); }
+/* M10a: "Treat as: categories / numbers" and the regression holding note. */
+.task-choice { border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 8px; padding: 6px 14px; margin: 8px 0; }
+.task-choice label { display: block; margin: 4px 0; }
+.task-choice .hint { margin-left: 4px; }
+.regression-holding ul { margin: 4px 0 0; padding-left: 20px; }
 h2 { font-size: 1.2rem; margin-bottom: 0; }
 .filename { font-weight: normal; opacity: 0.7; font-size: 0.9em; margin-left: 8px; }
 .timing { margin-top: 2px; font-size: 0.8rem; opacity: 0.7; }

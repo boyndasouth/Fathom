@@ -22,6 +22,7 @@ from .preflight import make_holdout_split, run_preflight
 from .preprocess import plan_preprocessing
 from .project import ProjectError
 from .project import project as run_project
+from .regression import RegressionTargetError, regression_split, target_values
 from .search import SearchError, run_search
 from .terrain import run_terrain
 
@@ -33,12 +34,28 @@ class FathomError(Exception):
 STATE: dict = {}
 
 
+REGRESSION_COMING = "Regression support for this part is coming in the next update."
+
+
+def _classification_only() -> None:
+    """Explore and Take it home (3D, boundaries, explanations, export) are classification only until M10b."""
+    if STATE.get("task") == "regression":
+        raise FathomError(REGRESSION_COMING)
+
+
 def _json(obj) -> str:
     return json.dumps(obj, allow_nan=False, default=lambda o: o.item() if hasattr(o, "item") else str(o))
 
 
-def load_csv(csv_text: str, target: str, seed: int) -> str:
+TASKS = ("classification", "regression")
+
+
+def load_csv(csv_text: str, target: str, seed: int, task: str = "classification") -> str:
+    """`task` (M10a): "classification" (the default, as before M10) or "regression"."""
     STATE.clear()
+    task = "classification" if task is None else str(task)
+    if task not in TASKS:
+        raise FathomError(f'Unknown task "{task}": use "classification" or "regression".')
     try:
         df = pd.read_csv(io.StringIO(csv_text))
     except Exception as e:  # pandas raises many types; the message is what matters
@@ -51,10 +68,20 @@ def load_csv(csv_text: str, target: str, seed: int) -> str:
     if len(df) < 2:
         raise FathomError("Fewer than 2 rows have a value in the target column.")
     seed = int(seed)
+    if task == "regression":
+        try:
+            y = target_values(df[target])
+        except RegressionTargetError as e:
+            raise FathomError(str(e)) from e
+        df[target] = y  # numbers from here on, so every later step sees the same values
+        split = regression_split(y, seed)
+    else:
+        split = make_holdout_split(df[target], seed)
     # source_rows: each kept row's position among the CSV's data rows, so the cloud can name it.
-    STATE.update(df=df, target=target, seed=seed, split=make_holdout_split(df[target], seed),
+    STATE.update(df=df, target=target, seed=seed, split=split, task=task,
                  source_rows=np.flatnonzero(keep), csv_rows=int(len(keep)))
-    return _json({"rows": int(len(df)), "columns": int(df.shape[1]), "droppedMissingTarget": missing_target})
+    return _json({"rows": int(len(df)), "columns": int(df.shape[1]), "droppedMissingTarget": missing_target,
+                  "task": task})
 
 
 def preflight(progress=None) -> str:
@@ -63,7 +90,8 @@ def preflight(progress=None) -> str:
     t0 = time.perf_counter()
     df, target, seed = STATE["df"], STATE["target"], STATE["seed"]
     report_progress = (lambda stage, pct: progress(stage, float(pct))) if progress else None
-    findings = run_preflight(df, target, seed, progress=report_progress, split=STATE["split"])
+    findings = run_preflight(df, target, seed, progress=report_progress, split=STATE["split"],
+                             task=STATE.get("task", "classification"))
     transformer, columns = plan_preprocessing(df, target, seed)
     STATE["transformer"] = transformer
     STATE["findings"] = findings
@@ -114,6 +142,7 @@ def project(method: str, dims: int = 3):
 
     The worker turns the bytes into a Float32Array and transfers it, instead of sending nested lists.
     """
+    _classification_only()
     try:
         payload = run_project(STATE, str(method), int(dims))
     except ProjectError as e:
@@ -126,6 +155,7 @@ def boundary(model_id: str, grid_size: int):
     """Returns (json, cellClass, cellConfidence, pointPred, pointCorrect): the BoundaryPayload without
     its arrays, then each array as raw bytes (uint8, float32, uint8, uint8). The worker turns them into
     typed arrays and transfers them."""
+    _classification_only()
     try:
         payload = run_boundary(STATE, str(model_id), int(grid_size))
     except ProjectError as e:
@@ -137,6 +167,7 @@ def boundary(model_id: str, grid_size: int):
 def predict_row(model_id: str, row_json: str) -> str:
     """`row_json`: a JSON object of original values; the optional key `__rowId` names a loaded row.
     Returns the PredictRowPayload (M6a) as JSON."""
+    _classification_only()
     try:
         row = json.loads(row_json)
     except ValueError as e:
@@ -157,6 +188,7 @@ def export_prepare(model_id: str):
     bytes: {"ok", "reason"?, "inputs", "outputs", "opset", "parity": {"rows", "labels", "proba"}}. The
     worker runs the ONNX file on `parity.rows` with onnxruntime-web and compares, then calls
     `export_finish` with the result."""
+    _classification_only()
     try:
         try:
             cand = export.onnx_candidate(STATE, str(model_id))
@@ -174,6 +206,7 @@ def export_finish(model_id: str, status_json: str, commit: str = "dev"):
     when it is ok AND `export_prepare` made a candidate for this model.
 
     Returns (json {"names": [...], "onnx": {...}}, bytes of each file in that order)."""
+    _classification_only()
     status = json.loads(status_json)
     held = STATE.get("export") or {}
     candidate = held.get("candidate") if held.get("modelId") == str(model_id) else None

@@ -366,7 +366,7 @@ def run_search(state: dict, models: list[str], cv_folds: int, budget_seconds: fl
     tag = {"task": "regression"} if reg else {}  # classification results stay exactly as before M10
 
     for family in families:
-        est = make_estimator(family, seed, task)
+        est = make_regressor(family, seed) if reg else make_estimator(family, seed)
         pipe = Pipeline([("prep", state["transformer"]), ("est", est)])
         result = {**tag, "modelId": family, "family": family, "label": names[family],
                   "params": shown_params(family, est, task)}

@@ -37,7 +37,7 @@ from .preflight import labels
 from .preprocess import fitted_preprocessor
 from .regression import (fold_count, mean_reg_scores, reg_error_summary, reg_scores, regression_folds,
                          regression_rows)
-from .search import (SEARCH_MAX_ROWS, SearchError, _mean_scores, _round, is_regression, labels_for, make_estimator, score,
+from .search import (SEARCH_MAX_ROWS, SearchError, _mean_scores, _round, is_regression, labels_for, make_estimator, make_regressor, score,
                      search_rows, shown_params)
 
 # At most this many training rows are used for the terrain's cross-validation.
@@ -160,7 +160,7 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
     shared = fitted_preprocessor(state)
     folds_data = fold_features(state["transformer"], X, y, splits)
 
-    base = make_estimator(family, seed, task)
+    base = make_regressor(family, seed) if reg else make_estimator(family, seed)
     base.set_params(**spec["fixed"])
     order = trial_order(len(xs), len(ys), seed)
     total = len(order)

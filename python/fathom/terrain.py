@@ -20,6 +20,15 @@ Regression (M10a): the same grids with the regressor classes; the height is CV R
 rows and folds are stratified on target quantile bins, and trials carry
 {task: "regression", score, scoreStd, trainScore, scoreLabel: "R²"} instead of cvF1/cvF1Std/trainF1.
 Classification trials and payloads are exactly as before M10.
+
+Support vector machine (M11): C × gamma, both log-spaced. gamma's values are multipliers on
+scikit-learn's "scale" default (1 / (features × variance of the features), worked out on each fold's
+training features, and on the refit's), so they read "× default". For regression C's values are
+multipliers on the Cherkassky–Ma C of each fold's training targets (search.svr_params), whose epsilon
+is kept. Trials use at most SVM_TERRAIN_MAX_ROWS rows and probability=False (scores come from
+`predict`, which is all F1 needs); the tuned model is refitted with probability=True on the SVM's
+capped search rows (search.svm_rows), like the SVM on the leaderboard. Its params show the real C
+and gamma, plus the multipliers.
 """
 
 from __future__ import annotations
@@ -37,13 +46,18 @@ from .preflight import labels
 from .preprocess import fitted_preprocessor
 from .regression import (fold_count, mean_reg_scores, reg_error_summary, reg_scores, regression_folds,
                          regression_rows)
-from .search import (SEARCH_MAX_ROWS, SearchError, _mean_scores, _round, is_regression, labels_for, make_estimator, make_regressor, score,
-                     search_rows, shown_params)
+from . import search as _search
+from .search import (SEARCH_MAX_ROWS, SearchError, _mean_scores, _round, is_regression, labels_for,
+                     make_estimator, make_regressor, proba_mismatch, score, search_rows, shown_params, svm_rows,
+                     svr_params)
 
 # At most this many training rows are used for the terrain's cross-validation.
 TERRAIN_MAX_ROWS = 5_000
 GRID_MIN, GRID_MAX, GRID_DEFAULT = 4, 6, 6
 CV_FOLDS_DEFAULT = 3
+# M11: support vector machines tune on at most this many rows (they scale with the square of the rows).
+SVM_TERRAIN_MAX_ROWS = 2_000
+SVM_FACTORS = [0.1, 0.3, 1, 3, 10, 30]
 
 # Two hyperparameters per family (x, then y). Values are checked against sklearn in the tests.
 TERRAINS: dict[str, dict] = {
@@ -63,6 +77,16 @@ TERRAINS: dict[str, dict] = {
         "refit_note": "Tuned with 30 trees, final model uses 50.",
         "x": {"name": "max_depth", "values": [2, 4, 6, 8, 12, 16], "log": False},
         "y": {"name": "max_features", "values": [0.1, 0.2, 0.35, 0.5, 0.75, 1.0], "log": False},
+    },
+    # M11. gamma (and, for regression, C) are multipliers on a default worked out from the training
+    # fold: see svm_trial_params.
+    "svm": {
+        "fixed": {"probability": False},
+        "refit": {"probability": True},
+        "refit_note": "Tuned without probabilities (faster); the final model adds them (Platt scaling).",
+        "max_rows": SVM_TERRAIN_MAX_ROWS,
+        "x": {"name": "C", "values": SVM_FACTORS, "log": True},
+        "y": {"name": "gamma", "values": SVM_FACTORS, "log": True},
     },
 }
 
@@ -104,6 +128,24 @@ def _noop(*_a, **_k) -> None:
     pass
 
 
+def gamma_scale(X: np.ndarray) -> float:
+    """scikit-learn's gamma="scale" for dense features X: 1 / (features × variance), or 1 if X is constant."""
+    var = float(np.asarray(X, dtype=np.float64).var())
+    return 1.0 / (X.shape[1] * var) if var != 0 else 1.0
+
+
+def svm_trial_params(axis_params: dict, X_tr: np.ndarray, y_tr: np.ndarray, reg: bool) -> dict:
+    """Concrete SVC/SVR settings for one terrain cell on one set of training rows. gamma = factor ×
+    "scale"; C = the value itself (classification) or factor × the Cherkassky–Ma C (regression)."""
+    out = {"gamma": float(axis_params["gamma"]) * gamma_scale(X_tr)}
+    if reg:
+        rule = svr_params(y_tr)
+        out.update(C=float(axis_params["C"]) * rule["C"], epsilon=rule["epsilon"])
+    else:
+        out["C"] = float(axis_params["C"])
+    return out
+
+
 def fold_features(transformer, X, y: np.ndarray, splits: list) -> list[tuple]:
     """Per fold: (X_train, y_train, X_valid, y_valid) as arrays, with a clone of the UNFITTED
     preprocessor fitted on that fold's training rows only (so validation rows never leak into it)."""
@@ -124,7 +166,8 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
         if key not in state:
             raise SearchError("Run the pre-flight checks first, then tune a model.")
     if family not in TERRAINS:
-        raise SearchError(f'Tuning is offered for the decision tree, gradient boosting and random forest, not "{family}".')
+        raise SearchError("Tuning is offered for the decision tree, gradient boosting, random forest and support "
+                          f'vector machine, not "{family}".')
     t0 = clock()
     g = clamp_grid(grid_size)
     spec = TERRAINS[family]
@@ -139,7 +182,7 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
     y_all = df[target].to_numpy(dtype=np.float64) if reg else labels(df[target])
     X_all = df.drop(columns=[target])
     if reg:
-        rows = regression_rows(train_idx, y_all, seed, TERRAIN_MAX_ROWS)
+        rows = regression_rows(train_idx, y_all, seed, spec.get("max_rows", TERRAIN_MAX_ROWS))
         X, y = X_all.iloc[rows], y_all[rows]
         if len(np.unique(y)) < 2:
             raise SearchError("Every training row has the same target value, so there is nothing to tune.")
@@ -148,7 +191,8 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
             raise SearchError("Too few training rows to cross-validate. Add rows.")
         splits = regression_folds(y, folds, seed)
     else:
-        rows = terrain_rows(train_idx, y_all, seed)
+        cap = (spec["max_rows"],) if "max_rows" in spec else ()  # only the SVM has its own cap
+        rows = terrain_rows(train_idx, y_all, seed, *cap)
         X, y = X_all.iloc[rows], y_all[rows]
         counts = np.unique(y, return_counts=True)[1]
         if len(counts) < 2:
@@ -161,7 +205,9 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
     folds_data = fold_features(state["transformer"], X, y, splits)
 
     base = make_regressor(family, seed) if reg else make_estimator(family, seed)
-    base.set_params(**spec["fixed"])
+    known = base.get_params()  # SVR has no `probability`: settings the estimator lacks are left out
+    base.set_params(**{k: v for k, v in spec["fixed"].items() if k in known})
+    refit = {k: v for k, v in spec.get("refit", {}).items() if k in known}
     order = trial_order(len(xs), len(ys), seed)
     total = len(order)
     tag = {"task": "regression", "scoreLabel": "R²"} if reg else {}
@@ -172,7 +218,12 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
 
     # The final refit uses the main search's rows (≤ 10,000): roughly this many terrain folds of work.
     srows = regression_rows(train_idx, y_all, seed, SEARCH_MAX_ROWS) if reg else search_rows(train_idx, y_all, seed)
+    svm = family == "svm"
+    if svm:  # the SVM's capped search rows, as on the leaderboard
+        srows = svm_rows(srows, y_all, seed, task)
     refit_factor = len(srows) / max(1, len(rows) * (folds - 1) / folds)
+    if svm:  # an SVM fit grows with the square of the rows; SVC's Platt scaling adds about 5 more fits
+        refit_factor = refit_factor ** 2 * (5 if refit.get("probability") else 1)
 
     trials: list[dict] = []
     full_scores: dict[tuple[int, int], dict] = {}
@@ -188,7 +239,8 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
         s0 = clock()
         fold_scores, train_f1 = [], []
         for X_tr, y_tr, X_va, y_va in folds_data:
-            fitted = clone(est).fit(X_tr, y_tr)
+            fold_est = clone(est).set_params(**svm_trial_params(params, X_tr, y_tr, reg)) if svm else clone(est)
+            fitted = fold_est.fit(X_tr, y_tr)
             fold_scores.append(score_fn(fitted, X_va, y_va))
             train_f1.append(score_fn(fitted, X_tr, y_tr)[key])
         secs = clock() - s0
@@ -218,9 +270,18 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
         payload["best"] = {"i": best["i"], "j": best["j"]}
         on_trial("Tuning: refitting the best settings", 100.0)
         m0 = clock()
-        est = clone(base).set_params(**spec.get("refit", {}), **best["params"])
         Xs, ys_ = X_all.iloc[srows], y_all[srows]
-        final = Pipeline([("prep", shared), ("est", est.fit(np.asarray(shared.transform(Xs)), ys_))])
+        Xs_t = np.asarray(shared.transform(Xs))
+        if svm:
+            est = clone(base).set_params(**refit, **svm_trial_params(best["params"], Xs_t, ys_, reg))
+            factors = {"gammaFactor": best["params"]["gamma"], **({"CFactor": best["params"]["C"]} if reg else {})}
+            shown = {**shown_params(family, est, task), "maxRows": _search.SVM_MAX_ROWS,
+                     **{k: round(float(est.get_params()[k]), 6) for k in ("C", "gamma", "epsilon") if k in est.get_params()
+                        and (k != "epsilon" or reg)}, **factors}
+        else:
+            est = clone(base).set_params(**refit, **best["params"])
+            shown = {**shown_params(family, est, task), **best["params"]}
+        final = Pipeline([("prep", shared), ("est", est.fit(Xs_t, ys_))])
         X_hold, y_hold = X_all.iloc[test_idx], y_all[test_idx]
         source = state.get("source_rows")
         hold_ids = (np.asarray(source) if source is not None else np.arange(len(df)))[test_idx] + 1
@@ -228,12 +289,12 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
         state.setdefault("models", {})[model_id] = final
         cv = full_scores[(best["i"], best["j"])]
         note = " ".join(filter(None, [f"Best of {len(trials)} settings tried on the terrain; its CV score is a little optimistic.",
-                                      spec.get("refit_note")]))
+                                      spec.get("refit_note") if refit else None]))
         if reg:
             payload["tuned"] = {
                 "task": "regression", "modelId": model_id, "family": family,
                 "label": f"{labels_for(task)[family]} (tuned)",
-                "params": {**shown_params(family, est, task), **best["params"]},
+                "params": shown,
                 "status": "done", "note": note,
                 "cv": _round({k: cv[k] for k in ("r2", "rmse", "mae")}), "cvRmseStd": round(cv["rmseStd"], 6),
                 "trainR2": best["trainScore"], "overfitGap": round(best["trainScore"] - cv["r2"], 6),
@@ -246,7 +307,7 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
             return payload
         payload["tuned"] = {
             "modelId": model_id, "family": family, "label": f"{labels_for(task)[family]} (tuned)",
-            "params": {**shown_params(family, est), **best["params"]},
+            "params": shown,
             "status": "done",
             "note": " ".join(filter(None, [f"Best of {len(trials)} settings tried on the terrain; its CV score is a little optimistic.",
                                            spec.get("refit_note")])),
@@ -256,6 +317,8 @@ def run_terrain(state: dict, family: str, grid_size: int = GRID_DEFAULT, cv_fold
             "errors": error_summary(model_id, final, X_hold, y_hold, hold_ids),
             "fitSeconds": round(best["seconds"] + clock() - m0, 3),
         }
+        if svm:
+            payload["tuned"]["probaMismatch"] = proba_mismatch(final, X_hold)
         state.setdefault("results", {})[model_id] = payload["tuned"]
     payload["seconds"] = round(clock() - t0, 2)
     return payload

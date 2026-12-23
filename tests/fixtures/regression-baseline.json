@@ -1,0 +1,765 @@
+{
+ "greenhouse": {
+  "preflight": {
+   "findings": [],
+   "columns": [
+    {
+     "column": "temperature_c",
+     "kind": "numeric",
+     "action": "impute_scale",
+     "reason": "Number. Gaps are filled with the middle value (median), then values are rescaled so every number column has a similar range. No missing values."
+    },
+    {
+     "column": "humidity_pct",
+     "kind": "numeric",
+     "action": "impute_scale",
+     "reason": "Number. Gaps are filled with the middle value (median), then values are rescaled so every number column has a similar range. 119 missing (2.4%)."
+    },
+    {
+     "column": "light_hours",
+     "kind": "numeric",
+     "action": "impute_scale",
+     "reason": "Number. Gaps are filled with the middle value (median), then values are rescaled so every number column has a similar range. No missing values."
+    },
+    {
+     "column": "soil_type",
+     "kind": "categorical",
+     "action": "impute_onehot",
+     "reason": "Category (4 different values). Gaps are filled with the most common value; each category becomes its own yes/no column, and very rare ones are grouped. No missing values."
+    },
+    {
+     "column": "planting_date",
+     "kind": "date",
+     "action": "date_parts",
+     "reason": "Date. Split into year, month and day of the week, which a model can use. No missing values."
+    }
+   ],
+   "rows": 5000
+  },
+  "search": {
+   "task": "regression",
+   "results": [
+    {
+     "task": "regression",
+     "modelId": "gboost",
+     "family": "gboost",
+     "label": "Gradient boosting",
+     "params": {
+      "max_iter": 100,
+      "learning_rate": 0.1,
+      "max_depth": null,
+      "early_stopping": false,
+      "random_state": 42
+     },
+     "status": "done",
+     "cv": {
+      "r2": 0.434037,
+      "rmse": 1.048532,
+      "mae": 0.812871
+     },
+     "cvRmseStd": 0.0185,
+     "trainR2": 0.720452,
+     "overfitGap": 0.286415,
+     "holdout": {
+      "r2": 0.45308,
+      "rmse": 1.033805,
+      "mae": 0.797009
+     },
+     "errors": "106bb73d1f5a9d1d1762342b9d8899ecc001959d"
+    },
+    {
+     "task": "regression",
+     "modelId": "forest",
+     "family": "forest",
+     "label": "Random forest",
+     "params": {
+      "n_estimators": 50,
+      "max_depth": 12,
+      "random_state": 42
+     },
+     "status": "done",
+     "cv": {
+      "r2": 0.429342,
+      "rmse": 1.053252,
+      "mae": 0.821118
+     },
+     "cvRmseStd": 0.021992,
+     "trainR2": 0.806743,
+     "overfitGap": 0.377401,
+     "holdout": {
+      "r2": 0.440538,
+      "rmse": 1.045592,
+      "mae": 0.811449
+     },
+     "errors": "bec692be1a6ae7fbe80b93ec48410a0132cfb078"
+    },
+    {
+     "task": "regression",
+     "modelId": "logreg",
+     "family": "logreg",
+     "label": "Linear regression (ridge)",
+     "params": {
+      "alpha": 1.0,
+      "random_state": 42
+     },
+     "status": "done",
+     "cv": {
+      "r2": 0.33878,
+      "rmse": 1.133639,
+      "mae": 0.878364
+     },
+     "cvRmseStd": 0.020656,
+     "trainR2": 0.34353,
+     "overfitGap": 0.004751,
+     "holdout": {
+      "r2": 0.359673,
+      "rmse": 1.118608,
+      "mae": 0.878894
+     },
+     "errors": "c02b32e03645b7c517cae41bd84544b8c4c23e7a"
+    },
+    {
+     "task": "regression",
+     "modelId": "tree",
+     "family": "tree",
+     "label": "Decision tree",
+     "params": {
+      "max_depth": 8,
+      "min_samples_leaf": 1,
+      "random_state": 42
+     },
+     "status": "done",
+     "cv": {
+      "r2": 0.315621,
+      "rmse": 1.153254,
+      "mae": 0.894766
+     },
+     "cvRmseStd": 0.032499,
+     "trainR2": 0.548493,
+     "overfitGap": 0.232872,
+     "holdout": {
+      "r2": 0.345313,
+      "rmse": 1.131081,
+      "mae": 0.874702
+     },
+     "errors": "3f0fed08ee8e1b3b813e457b064f28e70dc27c30"
+    },
+    {
+     "task": "regression",
+     "modelId": "baseline",
+     "family": "baseline",
+     "label": "Baseline (always guesses the average)",
+     "params": {
+      "strategy": "mean"
+     },
+     "status": "done",
+     "cv": {
+      "r2": -0.000119,
+      "rmse": 1.39474,
+      "mae": 1.092994
+     },
+     "cvRmseStd": 0.028345,
+     "trainR2": 0.0,
+     "overfitGap": 0.000119,
+     "holdout": {
+      "r2": -3.7e-05,
+      "rmse": 1.397928,
+      "mae": 1.091745
+     },
+     "errors": "9be024ad243b02171490e76cf2ecfe40c64ad49e"
+    }
+   ],
+   "rankedBy": "rmse",
+   "cvFolds": 5,
+   "searchRows": 4000,
+   "holdoutRows": 1000,
+   "tooGood": {
+    "flagged": false,
+    "reason": ""
+   }
+  },
+  "terrain": {
+   "family": "tree",
+   "skipped": 0,
+   "trials": [
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 3,
+     "j": 4,
+     "params": {
+      "max_depth": 6,
+      "min_samples_leaf": 25
+     },
+     "score": 0.348208,
+     "scoreStd": 0.008863,
+     "trainScore": 0.426051,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 0,
+     "j": 3,
+     "params": {
+      "max_depth": 2,
+      "min_samples_leaf": 10
+     },
+     "score": 0.234627,
+     "scoreStd": 0.008911,
+     "trainScore": 0.257015,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 2,
+     "j": 4,
+     "params": {
+      "max_depth": 4,
+      "min_samples_leaf": 25
+     },
+     "score": 0.323395,
+     "scoreStd": 0.006491,
+     "trainScore": 0.358353,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 5,
+     "j": 0,
+     "params": {
+      "max_depth": 12,
+      "min_samples_leaf": 1
+     },
+     "score": 0.027441,
+     "scoreStd": 0.019901,
+     "trainScore": 0.814472,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 4,
+     "j": 0,
+     "params": {
+      "max_depth": 8,
+      "min_samples_leaf": 1
+     },
+     "score": 0.259607,
+     "scoreStd": 0.013234,
+     "trainScore": 0.567787,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 5,
+     "j": 3,
+     "params": {
+      "max_depth": 12,
+      "min_samples_leaf": 10
+     },
+     "score": 0.308703,
+     "scoreStd": 0.016673,
+     "trainScore": 0.589263,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 5,
+     "j": 5,
+     "params": {
+      "max_depth": 12,
+      "min_samples_leaf": 50
+     },
+     "score": 0.339637,
+     "scoreStd": 0.019421,
+     "trainScore": 0.425016,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 1,
+     "j": 1,
+     "params": {
+      "max_depth": 3,
+      "min_samples_leaf": 2
+     },
+     "score": 0.285227,
+     "scoreStd": 0.007602,
+     "trainScore": 0.312066,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 1,
+     "j": 4,
+     "params": {
+      "max_depth": 3,
+      "min_samples_leaf": 25
+     },
+     "score": 0.285409,
+     "scoreStd": 0.007846,
+     "trainScore": 0.311913,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 2,
+     "j": 5,
+     "params": {
+      "max_depth": 4,
+      "min_samples_leaf": 50
+     },
+     "score": 0.315277,
+     "scoreStd": 0.009946,
+     "trainScore": 0.35494,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 4,
+     "j": 1,
+     "params": {
+      "max_depth": 8,
+      "min_samples_leaf": 2
+     },
+     "score": 0.268478,
+     "scoreStd": 0.007794,
+     "trainScore": 0.562268,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 4,
+     "j": 3,
+     "params": {
+      "max_depth": 8,
+      "min_samples_leaf": 10
+     },
+     "score": 0.340909,
+     "scoreStd": 0.006215,
+     "trainScore": 0.514897,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 2,
+     "j": 3,
+     "params": {
+      "max_depth": 4,
+      "min_samples_leaf": 10
+     },
+     "score": 0.322882,
+     "scoreStd": 0.006334,
+     "trainScore": 0.360649,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 3,
+     "j": 5,
+     "params": {
+      "max_depth": 6,
+      "min_samples_leaf": 50
+     },
+     "score": 0.335359,
+     "scoreStd": 0.02067,
+     "trainScore": 0.406964,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 4,
+     "j": 2,
+     "params": {
+      "max_depth": 8,
+      "min_samples_leaf": 5
+     },
+     "score": 0.316107,
+     "scoreStd": 0.003153,
+     "trainScore": 0.541903,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 0,
+     "j": 1,
+     "params": {
+      "max_depth": 2,
+      "min_samples_leaf": 2
+     },
+     "score": 0.234627,
+     "scoreStd": 0.008911,
+     "trainScore": 0.257015,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 0,
+     "j": 4,
+     "params": {
+      "max_depth": 2,
+      "min_samples_leaf": 25
+     },
+     "score": 0.234627,
+     "scoreStd": 0.008911,
+     "trainScore": 0.257015,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 5,
+     "j": 4,
+     "params": {
+      "max_depth": 12,
+      "min_samples_leaf": 25
+     },
+     "score": 0.351075,
+     "scoreStd": 0.012404,
+     "trainScore": 0.483344,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 4,
+     "j": 4,
+     "params": {
+      "max_depth": 8,
+      "min_samples_leaf": 25
+     },
+     "score": 0.352923,
+     "scoreStd": 0.012518,
+     "trainScore": 0.466143,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 3,
+     "j": 1,
+     "params": {
+      "max_depth": 6,
+      "min_samples_leaf": 2
+     },
+     "score": 0.329625,
+     "scoreStd": 0.014112,
+     "trainScore": 0.453748,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 0,
+     "j": 5,
+     "params": {
+      "max_depth": 2,
+      "min_samples_leaf": 50
+     },
+     "score": 0.234627,
+     "scoreStd": 0.008911,
+     "trainScore": 0.257015,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 1,
+     "j": 3,
+     "params": {
+      "max_depth": 3,
+      "min_samples_leaf": 10
+     },
+     "score": 0.285227,
+     "scoreStd": 0.007602,
+     "trainScore": 0.312066,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 3,
+     "j": 0,
+     "params": {
+      "max_depth": 6,
+      "min_samples_leaf": 1
+     },
+     "score": 0.325565,
+     "scoreStd": 0.020029,
+     "trainScore": 0.454166,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 0,
+     "j": 0,
+     "params": {
+      "max_depth": 2,
+      "min_samples_leaf": 1
+     },
+     "score": 0.234627,
+     "scoreStd": 0.008911,
+     "trainScore": 0.257015,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 3,
+     "j": 2,
+     "params": {
+      "max_depth": 6,
+      "min_samples_leaf": 5
+     },
+     "score": 0.33929,
+     "scoreStd": 0.010361,
+     "trainScore": 0.450628,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 5,
+     "j": 2,
+     "params": {
+      "max_depth": 12,
+      "min_samples_leaf": 5
+     },
+     "score": 0.227418,
+     "scoreStd": 0.02116,
+     "trainScore": 0.679432,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 1,
+     "j": 5,
+     "params": {
+      "max_depth": 3,
+      "min_samples_leaf": 50
+     },
+     "score": 0.285795,
+     "scoreStd": 0.009147,
+     "trainScore": 0.310417,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 0,
+     "j": 2,
+     "params": {
+      "max_depth": 2,
+      "min_samples_leaf": 5
+     },
+     "score": 0.234627,
+     "scoreStd": 0.008911,
+     "trainScore": 0.257015,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 3,
+     "j": 3,
+     "params": {
+      "max_depth": 6,
+      "min_samples_leaf": 10
+     },
+     "score": 0.34415,
+     "scoreStd": 0.011829,
+     "trainScore": 0.443878,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 5,
+     "j": 1,
+     "params": {
+      "max_depth": 12,
+      "min_samples_leaf": 2
+     },
+     "score": 0.072505,
+     "scoreStd": 0.011756,
+     "trainScore": 0.78139,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 2,
+     "j": 2,
+     "params": {
+      "max_depth": 4,
+      "min_samples_leaf": 5
+     },
+     "score": 0.322278,
+     "scoreStd": 0.0069,
+     "trainScore": 0.360941,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 4,
+     "j": 5,
+     "params": {
+      "max_depth": 8,
+      "min_samples_leaf": 50
+     },
+     "score": 0.340582,
+     "scoreStd": 0.017988,
+     "trainScore": 0.42241,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 2,
+     "j": 0,
+     "params": {
+      "max_depth": 4,
+      "min_samples_leaf": 1
+     },
+     "score": 0.319076,
+     "scoreStd": 0.011314,
+     "trainScore": 0.361273,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 1,
+     "j": 0,
+     "params": {
+      "max_depth": 3,
+      "min_samples_leaf": 1
+     },
+     "score": 0.285227,
+     "scoreStd": 0.007602,
+     "trainScore": 0.312066,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 1,
+     "j": 2,
+     "params": {
+      "max_depth": 3,
+      "min_samples_leaf": 5
+     },
+     "score": 0.285227,
+     "scoreStd": 0.007602,
+     "trainScore": 0.312066,
+     "scoreLabel": "R\u00b2"
+    },
+    {
+     "kind": "trial",
+     "family": "tree",
+     "task": "regression",
+     "i": 2,
+     "j": 1,
+     "params": {
+      "max_depth": 4,
+      "min_samples_leaf": 2
+     },
+     "score": 0.319054,
+     "scoreStd": 0.011304,
+     "trainScore": 0.361218,
+     "scoreLabel": "R\u00b2"
+    }
+   ],
+   "best": {
+    "i": 4,
+    "j": 4
+   },
+   "tuned": {
+    "task": "regression",
+    "modelId": "tree_tuned",
+    "family": "tree",
+    "label": "Decision tree (tuned)",
+    "params": {
+     "max_depth": 8,
+     "min_samples_leaf": 25,
+     "random_state": 42
+    },
+    "status": "done",
+    "note": "Best of 36 settings tried on the terrain; its CV score is a little optimistic.",
+    "cv": {
+     "r2": 0.352923,
+     "rmse": 1.121781,
+     "mae": 0.868789
+    },
+    "cvRmseStd": 0.011515,
+    "trainR2": 0.466143,
+    "overfitGap": 0.11322,
+    "holdout": {
+     "r2": 0.363582,
+     "rmse": 1.115188,
+     "mae": 0.864151
+    },
+    "errors": "9c2e97f1195092101224da4ee87f44ed44a1fa0a"
+   }
+  },
+  "cloud": {
+   "n": 5000,
+   "coordsSha1": "afd1307e9b6357ffc84940ba97af05828b8a45dc",
+   "targetSha1": "d549ce91cd1715b9d7d262c412264e95548aad26",
+   "projectionCode": "e1af00b7"
+  }
+ }
+}

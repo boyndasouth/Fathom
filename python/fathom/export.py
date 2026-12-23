@@ -27,7 +27,9 @@ The candidate ships only if it agrees with Python on PARITY_ROWS held-out rows: 
 on every row, and every probability within PARITY_PROBA_TOL. M10b, regression: every predicted value
 within REG_PARITY_REL_TOL × the training target's standard deviation (no tie rule), the model's single
 output is "prediction", score.py writes a `prediction` column, and metadata.json and the model card
-carry `task: "regression"` and R², RMSE and MAE. Classification bundles are unchanged. In the browser the check runs in
+carry `task: "regression"` and R², RMSE and MAE. Classification bundles are unchanged. M11: SVR gets the
+same float32 cast as tree regressors (onnxruntime has no float64 SVMRegressor); SVC converts as it is
+(its ONNX label follows `predict`, like scikit-learn's). In the browser the check runs in
 onnxruntime-web, on inputs built by the same TypeScript code the test-a-row form uses
 (src/data/onnxFeeds.ts); on desktop it runs in onnxruntime with `feeds_from_records` below, which
 follows the same rules.
@@ -49,8 +51,9 @@ import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin, is_regressor
 from sklearn.pipeline import Pipeline
+from sklearn.svm import SVC, SVR
 
-from . import preprocess
+from . import preprocess, search
 from .preflight import labels
 from .project import ProjectError, _json_value, is_regression
 
@@ -241,22 +244,27 @@ def plain_reason(e: Exception) -> str:
     return f"Converting to ONNX failed ({type(e).__name__}: {msg[:200]})."
 
 
-def _match_output_cast(onx) -> None:
+def _match_output_cast(onx, index: int = 0) -> None:
     """kNN regressor fix (M10b): when the preprocessing hands float32 to the estimator (any category or date
     column), skl2onnx casts the neighbours' targets to float32 before the final ReduceMean but still declares
     a float64 output, and onnxruntime refuses the file. If the output's producer reads a Cast to float32 and
     the output is declared float64, cast to float64 instead (the stored targets are float64, so nothing is
-    lost). Any graph without that exact shape is left alone."""
+    lost). Any graph without that exact shape is left alone.
+
+    M11: SVC's probabilities (output `index` 1) end in the same Cast-to-float32 under a float64 output
+    when a category column is present (Penguins), so it gets the same fix; the probabilities come out of
+    the SVMClassifier as float32, so nothing is lost."""
     from onnx import TensorProto
 
-    out = onx.graph.output[0]
+    out = onx.graph.output[index]
     if out.type.tensor_type.elem_type != TensorProto.DOUBLE:
         return
     producer = {o: n for n in onx.graph.node for o in n.output}
     last = producer.get(out.name)
     if last is None or not last.input:
         return
-    cast = producer.get(last.input[0])
+    # kNN: the Cast feeds the output's producer. SVC (index 1): the Cast writes the output itself.
+    cast = last if index > 0 else producer.get(last.input[0])
     if cast is None or cast.op_type != "Cast":
         return
     for a in cast.attribute:
@@ -273,9 +281,11 @@ def convert(pipe: Pipeline) -> tuple[bytes, list[dict], dict]:
     _register_converters()
     est = pipe.named_steps["est"]
     model, inputs = mirror(pipe)
-    if is_regressor(est) and _is_trees(est):
+    if is_regressor(est) and (_is_trees(est) or isinstance(est, SVR)):
         # Tree regressors: skl2onnx keeps float64 into a TreeEnsembleRegressor, whose float64 output
         # onnxruntime rejects. scikit-learn's trees compare float32 features anyway, so cast first.
+        # SVR (M11): onnxruntime has no float64 SVMRegressor at all; the cast costs about 1e-5 of the
+        # target's spread, which the parity check measures.
         from skl2onnx.sklapi import CastTransformer
 
         model = Pipeline([("prep", model.named_steps["prep"]), ("cast", CastTransformer(dtype=np.float32)),
@@ -301,6 +311,14 @@ def convert(pipe: Pipeline) -> tuple[bytes, list[dict], dict]:
         raise ExportError("The ONNX file doesn't output class probabilities.")
     classes = [str(c) for c in est.classes_]
     outputs = {"label": outs[0], "probabilities": outs[1], "classes": classes}
+    if isinstance(est, SVC):
+        _match_output_cast(onx, 1)
+        # SVC's probabilities are float64 (onnx_inputs.json says so). Other families keep the doc's
+        # "float32", as before M11 (it is float64 for them too on numbers-only data: see docs/spikes.md).
+        from onnx import TensorProto
+
+        kind = onx.graph.output[1].type.tensor_type.elem_type
+        outputs["probabilitiesType"] = "float64" if kind == TensorProto.DOUBLE else "float32"
     return onx.SerializeToString(), inputs, outputs
 
 
@@ -564,6 +582,11 @@ def approximate_notes(state: dict, result: dict | None) -> list[str]:
     if rows and rows < train:
         notes.append(f"To keep training fast in the browser, the model learned from a seeded sample of {rows:,} of "
                      f"the {train:,} training rows.")
+    if result and str(result.get("family", "")).startswith("svm"):
+        used = min(rows or train, train)
+        if used > search.SVM_MAX_ROWS:
+            notes.append(f"Support vector machines get slow on more rows, so this model learned from a seeded sample "
+                         f"of {search.SVM_MAX_ROWS:,} of those {used:,} rows.")
     if result and result.get("note"):
         notes.append(str(result["note"]))
     return notes
@@ -576,7 +599,7 @@ def metadata(state: dict, model_id: str, onnx: dict, commit: str) -> dict:
     target = state["target"]
     if is_regression(state):
         return _metadata_regression(state, model_id, pipe, est, result, onnx, commit)
-    metrics = {k: result[k] for k in ("cv", "cvF1Std", "trainF1", "overfitGap", "holdout") if k in result}
+    metrics = {k: result[k] for k in ("cv", "cvF1Std", "trainF1", "overfitGap", "holdout", "probaMismatch") if k in result}
     metrics["rankedBy"] = "f1_macro"
     metrics["holdoutRows"] = int(len(np.asarray(state["split"][1])))
     return {
@@ -706,6 +729,15 @@ def model_card(meta: dict) -> str:
                      "distance ties it may pick a different neighbour).")
         lines.append("- Nearest neighbours keeps its training rows (after preprocessing) inside model.pkl"
                      + (" and model.onnx" if onnx.get("ok") else "") + ". Share these files only where sharing that data is OK.")
+    if meta["family"].startswith("svm"):
+        lines.append("- Support vector machine: model.pkl"
+                     + (" and model.onnx keep" if onnx.get("ok") else " keeps") + " its support vectors, which are training "
+                     "rows (after preprocessing). Share these files only where sharing that data is OK.")
+        lines.append("- Support vector machine: probabilities are estimated by an extra calibration step (Platt "
+                     "scaling), so they can disagree slightly with the predicted class"
+                     + (f" (on {meta['metrics']['probaMismatch']} of {meta['metrics']['holdoutRows']:,} held-out rows)"
+                        if meta["metrics"].get("probaMismatch") else "")
+                     + ". The predicted class is the model's own answer.")
     lines += [
         "",
         "## Files",
@@ -795,6 +827,10 @@ def model_card_regression(meta: dict) -> str:
                      "neighbours, slower; on exact distance ties it may pick a different neighbour).")
         lines.append("- Nearest neighbours keeps its training rows (after preprocessing) inside model.pkl"
                      + (" and model.onnx" if onnx.get("ok") else "") + ". Share these files only where sharing that data is OK.")
+    if meta["family"].startswith("svm"):
+        lines.append("- Support vector machine: model.pkl"
+                     + (" and model.onnx keep" if onnx.get("ok") else " keeps") + " its support vectors, which are training "
+                     "rows (after preprocessing). Share these files only where sharing that data is OK.")
     lines += [
         "",
         "## Files",
@@ -1017,7 +1053,8 @@ def onnx_inputs_doc(candidate: dict) -> dict:
         "inputs": [{k: s[k] for k in ("name", "column", "kind", "part", "type", "shape", "missing") if k in s}
                    for s in candidate["inputs"]],
         "outputs": {"label": candidate["outputs"]["label"], "probabilities": candidate["outputs"]["probabilities"],
-                    "classes": candidate["outputs"]["classes"], "probabilitiesType": "float32"},
+                    "classes": candidate["outputs"]["classes"],
+                    "probabilitiesType": candidate["outputs"].get("probabilitiesType", "float32")},
         "opset": candidate["opset"],
     }
 

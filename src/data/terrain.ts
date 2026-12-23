@@ -79,9 +79,32 @@ export function gapColor(gap: number): [number, number, number] {
 
 export const GAP_LEGEND = "Redder = scores much better on data it has seen";
 
+/**
+ * M11: what an axis's values mean. The SVM's gamma values multiply scikit-learn's default ("scale"), and
+ * for regression its C values multiply the rule-of-thumb C worked out from the target, so they read
+ * "gamma × default" and "C × rule of thumb". Every other axis is its setting's own value.
+ */
+export function axisName(axis: Pick<TerrainAxis, "name">, family?: string, task?: string): string {
+  if (family !== "svm") return axis.name;
+  if (axis.name === "gamma") return "gamma × default";
+  if (axis.name === "C" && task === "regression") return "C × rule of thumb";
+  return axis.name;
+}
+
 /** Axis title: its name and how the steps are placed. */
-export function axisTitle(axis: TerrainAxis): string {
-  return axis.log ? `${axis.name} (log-spaced steps)` : `${axis.name} (steps, not to scale)`;
+export function axisTitle(axis: TerrainAxis, family?: string, task?: string): string {
+  const name = axisName(axis, family, task);
+  return axis.log ? `${name} (log-spaced steps)` : `${name} (steps, not to scale)`;
+}
+
+/** "C = 3, gamma = 0.3 × default": a trial's settings in words (M11: SVM multipliers say so). */
+export function settingsText(params: Record<string, number>, family?: string, task?: string): string {
+  return Object.entries(params)
+    .map(([k, v]) => {
+      const name = axisName({ name: k }, family, task);
+      return name === k ? `${k} = ${tickText(v)}` : `${k} = ${tickText(v)} ${name.slice(k.length + 1)}`;
+    })
+    .join(", ");
 }
 
 /** Compact tick text: 0.35, 12, 1. */

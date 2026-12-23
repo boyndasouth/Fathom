@@ -14,6 +14,15 @@ folds are stratified on target quantile bins (regression.py), models are scored 
 ranked by CV RMSE (lowest first), and `errors` holds the holdout's largest absolute errors. Results
 and the payload then carry `task: "regression"`; classification output has no `task` field and is
 exactly as before M10.
+
+Support vector machines (M11, `svm`, opt-in): SVC(kernel="rbf", probability=True) or SVR(kernel="rbf").
+They scale roughly with the square of the row count, so they cross-validate and fit on a seeded,
+stratified (target-binned for regression) sample of at most SVM_MAX_ROWS of the search rows
+(`svm_rows`); with fewer search rows they use exactly the same rows and folds as every other family.
+SVR's C and epsilon follow the Cherkassky–Ma rule (`svr_params`), computed from the training targets of
+each fold (and of all capped rows for the final fit), never from validation or holdout rows. SVC's
+labels come from `predict` and its probabilities from libsvm's Platt scaling, which can disagree: the
+result counts the holdout rows where they do (`probaMismatch`). Results without SVM are unchanged.
 """
 
 from __future__ import annotations
@@ -32,6 +41,7 @@ from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
 from sklearn.model_selection import StratifiedKFold, train_test_split
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
 from sklearn.pipeline import Pipeline
+from sklearn.svm import SVC, SVR
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 
 from .explain import error_summary
@@ -58,9 +68,11 @@ LEAK_HOLDOUT_GAIN = 0.30
 # holdout R² reaches LEAK_HOLDOUT_R2. The overfit badge uses the same OVERFIT_GAP, on R².
 TOO_GOOD_R2 = 0.99
 LEAK_HOLDOUT_R2 = 0.90
+# M11: support vector machines train on at most this many search rows (the UI shows the cap).
+SVM_MAX_ROWS = 5_000
 
-# Run order: cheapest first. `svm` and `mlp_tfjs` are not offered (see SPEC cut list / M3 notes).
-FAMILY_ORDER = ["baseline", "logreg", "tree", "gboost", "forest", "knn"]
+# Run order: cheapest first. `svm` (M11) is opt-in and runs last; `mlp_tfjs` is not offered.
+FAMILY_ORDER = ["baseline", "logreg", "tree", "gboost", "forest", "knn", "svm"]
 OFFERED = set(FAMILY_ORDER) - {"baseline"}
 LABELS = {
     "baseline": "Baseline (always guesses the most common class)",
@@ -69,6 +81,7 @@ LABELS = {
     "gboost": "Gradient boosting",
     "forest": "Random forest",
     "knn": "Nearest neighbours",
+    "svm": "Support vector machine (RBF)",
 }
 REG_LABELS = {
     "baseline": "Baseline (always guesses the average)",
@@ -77,10 +90,9 @@ REG_LABELS = {
     "gboost": "Gradient boosting",
     "forest": "Random forest",
     "knn": "Nearest neighbours",
+    "svm": "Support vector machine (RBF)",
 }
 NOT_OFFERED = {
-    "svm": "Not offered: support vector machines are too slow here, because Python in the browser "
-           "runs on a single CPU thread.",
     "mlp_tfjs": "Not offered: the neural network was cut from this version of Fathom.",
 }
 
@@ -113,6 +125,8 @@ def make_regressor(family: str, seed: int):
         return RandomForestRegressor(n_estimators=50, max_depth=12, random_state=seed)
     if family == "knn":
         return KNeighborsRegressor(n_neighbors=15)
+    if family == "svm":  # C and epsilon are set from the training targets before each fit (svr_params)
+        return SVR(kernel="rbf", gamma="scale")
     raise SearchError(f'Unknown model family "{family}".')
 
 
@@ -132,6 +146,8 @@ def make_estimator(family: str, seed: int, task: str = "classification"):
         return RandomForestClassifier(n_estimators=50, max_depth=12, random_state=seed)
     if family == "knn":
         return KNeighborsClassifier(n_neighbors=15)
+    if family == "svm":
+        return SVC(kernel="rbf", C=1.0, gamma="scale", probability=True, random_state=seed)
     raise SearchError(f'Unknown model family "{family}".')
 
 
@@ -142,10 +158,45 @@ _SHOWN_PARAMS = {
     "gboost": ["max_iter", "learning_rate", "max_depth", "early_stopping"],
     "forest": ["n_estimators", "max_depth"],
     "knn": ["n_neighbors", "weights"],
+    "svm": ["kernel", "C", "gamma", "probability"],
 }
 
 
-_SHOWN_PARAMS_REG = {**_SHOWN_PARAMS, "logreg": ["alpha"]}
+_SHOWN_PARAMS_REG = {**_SHOWN_PARAMS, "logreg": ["alpha"], "svm": ["kernel", "C", "epsilon", "gamma"]}
+
+
+def svr_params(y_train) -> dict:
+    """SVR's C and epsilon from the training targets only (Cherkassky & Ma, 2004):
+    C = max(|mean + 3·std|, |mean − 3·std|), epsilon = 0.1 × std. Fixed rules, no tuning."""
+    y = np.asarray(y_train, dtype=np.float64)
+    mean, std = float(y.mean()), float(y.std())
+    c = max(abs(mean + 3 * std), abs(mean - 3 * std))
+    return {"C": c if c > 0 else 1.0, "epsilon": 0.1 * std}
+
+
+def fit_params(family: str, task: str, y_train) -> dict:
+    """Settings that depend on the training targets, set on the estimator right before it is fitted."""
+    return svr_params(y_train) if family == "svm" and task == "regression" else {}
+
+
+def svm_rows(rows: np.ndarray, y_all: np.ndarray, seed: int, task: str, max_rows: int | None = None) -> np.ndarray:
+    """The rows (positions into the data) an SVM trains on: all of `rows`, or a seeded sample of
+    `max_rows` (default SVM_MAX_ROWS) of them, stratified on the class (classification) or the target's
+    bins (regression)."""
+    max_rows = SVM_MAX_ROWS if max_rows is None else max_rows
+    if task == "regression":
+        return regression_rows(np.asarray(rows), y_all, seed, max_rows)
+    return search_rows(np.asarray(rows), y_all, seed, max_rows)
+
+
+def proba_mismatch(model, X, classes=None) -> int:
+    """Rows where `predict` differs from the class with the highest probability (SVC: Platt scaling)."""
+    if len(X) == 0:
+        return 0
+    classes = np.asarray(model.classes_ if classes is None else classes)
+    pred = np.asarray(model.predict(X))
+    top = classes[np.asarray(model.predict_proba(X)).argmax(axis=1)]
+    return int(np.sum(pred != top))
 
 
 def shown_params(family: str, estimator, task: str = "classification") -> dict:
@@ -295,6 +346,16 @@ def too_good(results: list[dict], findings: list[dict]) -> dict:
 # ---------------------------------------------------------------- the search
 
 
+def _svm_splits(y: np.ndarray, folds: int, seed: int, reg: bool) -> list:
+    """CV folds over the SVM's capped rows: as many as the search uses, or fewer if a class is too small."""
+    if reg:
+        return regression_folds(y, fold_count(len(y), folds), seed)
+    n = min(folds, int(pd.Series(y).value_counts().min()))
+    if n < 2:
+        return []
+    return list(StratifiedKFold(n_splits=n, shuffle=True, random_state=seed).split(np.zeros(len(y)), y))
+
+
 def _noop(*_args, **_kwargs) -> None:
     pass
 
@@ -370,6 +431,18 @@ def run_search(state: dict, models: list[str], cv_folds: int, budget_seconds: fl
         pipe = Pipeline([("prep", state["transformer"]), ("est", est)])
         result = {**tag, "modelId": family, "family": family, "label": names[family],
                   "params": shown_params(family, est, task)}
+        # The rows and folds this family uses: the search's, except for the SVM's row cap (M11).
+        fX, fy, fXt, fsplits = X, y, Xt, splits
+        if family == "svm":
+            result["params"]["maxRows"] = SVM_MAX_ROWS
+            if reg:
+                result["params"].update(C="from the target (Cherkassky–Ma rule)", epsilon="0.1 × target std")
+            if len(rows) > SVM_MAX_ROWS:
+                sub = svm_rows(rows, y_all, seed, task)
+                at = np.searchsorted(rows, sub)  # positions of the sample within the search rows
+                fX, fy, fXt = X.iloc[at], y[at], Xt[at]
+                fsplits = _svm_splits(fy, folds_used, seed, reg)
+        nf = len(fsplits)
         m0 = clock()
         left = budget_seconds - (m0 - t0)
         if family != "baseline" and left <= 0:
@@ -380,19 +453,24 @@ def run_search(state: dict, models: list[str], cv_folds: int, budget_seconds: fl
             emit(f"{names[family]}: skipped (time budget)", result)
             continue
         try:
+            if nf < 2:
+                raise SearchError(f"A class has too few of the {len(fy):,} rows the support vector machine trains "
+                                  "on to cross-validate.")
             fold_scores, train_f1 = [], []  # train_f1 holds train R² for regression
             skipped = False
-            for k, (tr, va) in enumerate(splits):
-                emit(f"{names[family]}: fold {k + 1} of {folds_used}")
+            for k, (tr, va) in enumerate(fsplits):
+                emit(f"{names[family]}: fold {k + 1} of {nf}")
                 f0 = clock()
-                fitted = clone(pipe).fit(X.iloc[tr], y[tr])
-                fold_scores.append(score_fn(fitted, X.iloc[va], y[va]))
-                train_f1.append(score_fn(fitted, X.iloc[tr], y[tr])[train_key])
+                fold_pipe = clone(pipe)
+                fold_pipe.set_params(**{f"est__{n}": v for n, v in fit_params(family, task, fy[tr]).items()})
+                fitted = fold_pipe.fit(fX.iloc[tr], fy[tr])
+                fold_scores.append(score_fn(fitted, fX.iloc[va], fy[va]))
+                train_f1.append(score_fn(fitted, fX.iloc[tr], fy[tr])[train_key])
                 units_done += 1
                 if k == 0 and family != "baseline":
                     fold_s = clock() - f0
                     # Remaining folds, plus a refit on all search rows (about folds/(folds-1) of a fold).
-                    estimate = fold_s * (folds_used - 1 + folds_used / (folds_used - 1))
+                    estimate = fold_s * (nf - 1 + nf / (nf - 1))
                     left = budget_seconds - (clock() - t0)
                     if estimate > left:
                         result.update(status="skipped_budget",
@@ -406,10 +484,13 @@ def run_search(state: dict, models: list[str], cv_folds: int, budget_seconds: fl
                 results.append(result)
                 emit(f"{names[family]}: skipped (time budget)", result)
                 continue
+            units_done += folds_used - nf  # an SVM with fewer folds still counts as a whole model
             emit(f"{names[family]}: final fit on all search rows")
-            final = Pipeline([("prep", shared), ("est", clone(est).fit(Xt, y))])
+            final_params = fit_params(family, task, fy)
+            final = Pipeline([("prep", shared), ("est", clone(est).set_params(**final_params).fit(fXt, fy))])
             units_done += 1
             state["models"][family] = final
+            result["params"].update({n: round(float(v), 6) for n, v in final_params.items()})  # SVR's C, epsilon
             if reg:
                 cv = mean_reg_scores(fold_scores)
                 tr2 = float(np.mean(train_f1))
@@ -430,6 +511,8 @@ def run_search(state: dict, models: list[str], cv_folds: int, budget_seconds: fl
                           holdout=_round(score(final, X_hold, y_hold)),
                           errors=error_summary(family, final, X_hold, y_hold, hold_ids),
                           fitSeconds=round(clock() - m0, 3))
+            if family == "svm":
+                result["probaMismatch"] = proba_mismatch(final, X_hold)
         except Exception as e:  # one family failing must not stop the others
             units_done = len(results) * (folds_used + 1) + folds_used + 1
             result.update(status="failed", note=f"This model failed to train: {type(e).__name__}: {e}"[:300])

@@ -388,3 +388,46 @@ Gradient boosting fails for the same reason as in M7a: the converter rounds the 
 | penguins, breast cancer (classification) | the default 5 each | 10 of 10 OK |
 
 Desktop-made bundles (same machine) pass for every family, plus forest_tuned, on all three regression files.
+
+## M11: support vector machines (seed 42)
+
+Measured on the target laptop (i5-1155G7, Iris Xe). "Browser" is the app's own Pyodide 314.0.8 (scikit-learn 1.8.0) run under Node 24, the same V8 engine as the browser worker; "desktop" is `.venv` (scikit-learn 1.8.0).
+
+**Fit times.** One fit, synthetic data (20 columns; 3 classes for SVC):
+
+| Rows | SVC, probabilities on (browser / desktop) | SVC, probabilities off (terrain) | SVR (browser / desktop) |
+|---|---|---|---|
+| 1,000 | 0.35 s / 0.15 s | 0.07 s | 0.10 s / 0.06 s |
+| 5,000 | 6.3 s / 2.9 s | 1.2 s | 3.2 s / 2.5 s |
+
+On the 50k files the SVM trains on its 5,000-row sample: 33.2 s (classification, 50,000 rows of `planted.base`) and 33.7 s (regression, `regression-50k.csv`) in the browser for 5 folds plus the final fit. With the 4 default families first, the whole search took 51 s and 58 s, inside the 90 s budget. Probabilities cost about 5 times a plain fit (libsvm's Platt scaling runs its own 5-fold cross-validation), so the terrain fits without them.
+
+**Leaderboard and terrain (browser, 90 s budgets).**
+
+| Dataset | SVM rank (of 5 models + baseline) | Training time | `probaMismatch` | Terrain |
+|---|---|---|---|---|
+| Penguins | 2nd (after logistic regression) | 0.4 s | 1 of 69 | 36 of 36, 1.8 s |
+| Breast cancer | 2nd (after logistic regression) | 0.5 s | 2 of 114 | 36 of 36, 3.0 s |
+| Greenhouse sample | 3rd (after gradient boosting, forest) | 14.6 s | – | 36 of 36, 72 s |
+| 50k regression | 3rd (after Ridge, gradient boosting) | 33.7 s | – | 36 of 36, 79 s |
+| 50k classification | 3rd (after gradient boosting, forest) | 33.2 s | 18 of 10,000 | 36 of 36, 65 s |
+
+The first regression terrains stopped early (10 and 15 settings skipped) because the refit reserve counted a Platt step that SVR doesn't have; the reserve now adds it for SVC only. Two runs gave identical search and terrain payloads on Penguins, breast cancer and the greenhouse sample.
+
+**ONNX.** Rules unchanged (classification: same class on every row except exact ties, probabilities within 1e-4; regression: within 1e-4 × the training target's standard deviation). Files made in the browser, checked with onnxruntime 1.32.0 (desktop) and onnxruntime-web 1.31.1 (wasm, under Node); both gave the same decision.
+
+| Dataset | Result |
+|---|---|
+| Penguins | ONNX, probabilities within 2.2e-7 (69 rows) |
+| Breast cancer | ONNX, 4.2e-7 (114 rows) |
+| 50k classification | ONNX, 5.8e-7 (200 rows) |
+| 50k regression | ONNX, 3.2e-3 (limit 1.4e-2) |
+| Greenhouse sample | **no ONNX**: off by up to 1.6e-4 in onnxruntime-web, 1.7e-4 on desktop (limit 1.4e-4); plain reason, Python scorer |
+
+Two converter changes were needed:
+- **SVR:** onnxruntime has no float64 `SVMRegressor` ("Could not find an implementation for SVMRegressor(1)"), so SVR gets the same `CastTransformer(float32)` as the tree regressors. On the greenhouse sample, that 32-bit rounding is just past the limit.
+- **SVC with a category column:** skl2onnx ends the probabilities in a Cast to float32 under a float64 output, and onnxruntime refuses the file (the kNN regressor's M10b problem, on output 1). `_match_output_cast(onx, 1)` makes that Cast float64, for SVC only. SVC's ONNX label follows `predict` (the vote), like scikit-learn's, not the highest probability.
+
+`onnx_inputs.json` now gives SVC's real `probabilitiesType` (float64). **Not changed (already on `main`):** the other classifiers always write `"float32"`, but on numbers-only data (breast cancer) logistic regression and kNN output float64 too. The browser reads both, so only the doc is wrong.
+
+**Cross-platform pickles.** SVM bundles made in the browser, unzipped and checked with `python score.py --check <csv>` on desktop: 5 of 5 "OK: this folder works on this computer" (Penguins, breast cancer, greenhouse, both 50k files; largest differences 3.3e-16 to 4.6e-12). SVC and SVR need no fix like kNN's: libsvm's arrays load on 64-bit Python as they are.

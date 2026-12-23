@@ -7,7 +7,10 @@ import {
   fmtAmount,
   isOverfit,
   OVERFIT_GAP,
+  PLATT_NOTE,
+  probaMismatchNote,
   rankResults,
+  rowCapNote,
 } from "../data/leaderboard";
 import { runSearch } from "../data/search";
 import { useStore } from "../state/store";
@@ -24,7 +27,26 @@ function ElapsedTimer({ since }: { since: number }) {
   return <span className="elapsed">{((now - since) / 1000).toFixed(1)} s</span>;
 }
 
-function ResultRow({ r, rank }: { r: ModelResult; rank: number | null }) {
+/** M11: a support vector machine's row cap (when it applied) and, for classification, how its probabilities are made. */
+function ModelNotes({ r, rows, holdout }: { r: AnyModelResult; rows: number | null; holdout: number | null }) {
+  const cap = rowCapNote(r, rows);
+  const platt = r.task !== "regression" && r.family === "svm";
+  const mismatch = r.task !== "regression" ? probaMismatchNote(r.probaMismatch, holdout) : null;
+  if (!cap && !platt) return null;
+  return (
+    <>
+      {cap && <div className="hint row-cap-note">{cap}.</div>}
+      {platt && (
+        <div className="hint platt-note">
+          {PLATT_NOTE}
+          {mismatch && ` ${mismatch}`}
+        </div>
+      )}
+    </>
+  );
+}
+
+function ResultRow({ r, rank, rows, holdout }: { r: ModelResult; rank: number | null; rows: number | null; holdout: number | null }) {
   const baseline = r.family === "baseline";
   if (r.status !== "done" || !r.cv) {
     return (
@@ -52,6 +74,7 @@ function ResultRow({ r, rank }: { r: ModelResult; rank: number | null }) {
           </span>
         )}
         {baseline && <div className="hint">No skill: the score to beat.</div>}
+        <ModelNotes r={r} rows={rows} holdout={holdout} />
       </th>
       <td className="num">
         {fmt(r.cv.f1)} <span className="std">± {fmt(r.cvF1Std)}</span>
@@ -65,7 +88,7 @@ function ResultRow({ r, rank }: { r: ModelResult; rank: number | null }) {
 }
 
 /** M10a: one regression row. Errors are in the target's units; R² is 1 for perfect, 0 for "no better than the average". */
-function RegResultRow({ r, rank, target }: { r: RegModelResult; rank: number | null; target: string }) {
+function RegResultRow({ r, rank, target, rows }: { r: RegModelResult; rank: number | null; target: string; rows: number | null }) {
   const baseline = r.family === "baseline";
   if (r.status !== "done" || !r.cv) {
     return (
@@ -93,6 +116,7 @@ function RegResultRow({ r, rank, target }: { r: RegModelResult; rank: number | n
           </span>
         )}
         {baseline && <div className="hint">Always guesses the average of “{target}”. No skill: the error to beat.</div>}
+        <ModelNotes r={r} rows={rows} holdout={null} />
       </th>
       <td className="num">
         {fmtAmount(r.cv.rmse)} <span className="std">± {fmtAmount(r.cvRmseStd)}</span>
@@ -135,7 +159,7 @@ function RegResultsTable({ results, folds, rows, target }: { results: RegModelRe
           </thead>
           <tbody>
             {ranked.map((r, i) => (
-              <RegResultRow key={r.modelId} r={r} rank={i < doneCount ? i + 1 : null} target={target} />
+              <RegResultRow key={r.modelId} r={r} rank={i < doneCount ? i + 1 : null} target={target} rows={rows} />
             ))}
           </tbody>
         </table>
@@ -145,14 +169,28 @@ function RegResultsTable({ results, folds, rows, target }: { results: RegModelRe
 }
 
 /** Classification and regression results never mix: one search, one task. */
-function AnyResultsTable({ results, folds, rows, task, target }: { results: AnyModelResult[]; folds: number; rows: number | null; task: Task; target: string }) {
+function AnyResultsTable({
+  results,
+  folds,
+  rows,
+  holdout = null,
+  task,
+  target,
+}: {
+  results: AnyModelResult[];
+  folds: number;
+  rows: number | null;
+  holdout?: number | null;
+  task: Task;
+  target: string;
+}) {
   if (task === "regression") {
     return <RegResultsTable results={results.filter((r): r is RegModelResult => r.task === "regression")} folds={folds} rows={rows} target={target} />;
   }
-  return <ResultsTable results={results.filter((r): r is ModelResult => r.task !== "regression")} folds={folds} rows={rows} />;
+  return <ResultsTable results={results.filter((r): r is ModelResult => r.task !== "regression")} folds={folds} rows={rows} holdout={holdout} />;
 }
 
-function ResultsTable({ results, folds, rows }: { results: ModelResult[]; folds: number; rows: number | null }) {
+function ResultsTable({ results, folds, rows, holdout }: { results: ModelResult[]; folds: number; rows: number | null; holdout: number | null }) {
   const ranked = rankResults(results);
   const doneCount = ranked.filter((r) => r.status === "done").length;
   return (
@@ -182,7 +220,7 @@ function ResultsTable({ results, folds, rows }: { results: ModelResult[]; folds:
           <tbody>
             {ranked.map((r, i) => (
               // rankResults puts every finished model first, so its position is its rank.
-              <ResultRow key={r.modelId} r={r} rank={i < doneCount ? i + 1 : null} />
+              <ResultRow key={r.modelId} r={r} rank={i < doneCount ? i + 1 : null} rows={rows} holdout={holdout} />
             ))}
           </tbody>
         </table>
@@ -322,6 +360,7 @@ export default function Leaderboard() {
             results={search.payload.results}
             folds={search.payload.cvFolds}
             rows={search.payload.searchRows}
+            holdout={search.payload.holdoutRows}
             task={search.payload.task ?? "classification"}
             target={target}
           />

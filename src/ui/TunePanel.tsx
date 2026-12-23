@@ -2,7 +2,7 @@
 // in as a 3D terrain. The 3D code is loaded only when a tune starts.
 import { lazy, Suspense, useEffect, useState } from "react";
 import { fmtAmount } from "../data/leaderboard";
-import { optimisticNote, skippedNote, terrainCheckCode, terrainScoreLabel, tickText, trialNums } from "../data/terrain";
+import { optimisticNote, settingsText, skippedNote, terrainCheckCode, terrainScoreLabel, trialNums } from "../data/terrain";
 import { runTune, TUNE_BUDGET } from "../data/tune";
 import { pythonBusy, useStore } from "../state/store";
 import { TUNE_FAMILIES, type TuneFamily } from "../worker/protocol";
@@ -16,7 +16,11 @@ const FAMILY_LABEL: Record<TuneFamily, string> = {
   tree: "Decision tree (fastest)",
   gboost: "Gradient boosting",
   forest: "Random forest",
+  svm: "Support vector machine (slow)",
 };
+
+/** Rows the terrain cross-validates on, at most (terrain.py: TERRAIN_MAX_ROWS, SVM_TERRAIN_MAX_ROWS). */
+const TERRAIN_ROWS: Record<TuneFamily, number> = { tree: 5000, gboost: 5000, forest: 5000, svm: 2000 };
 
 function Elapsed({ since }: { since: number }) {
   const [now, setNow] = useState(() => performance.now());
@@ -52,6 +56,9 @@ export default function TunePanel() {
   // M10a: the height is CV R² for a regression terrain.
   const scoreLabel = terrainScoreLabel(done ?? live?.start);
   const target = useStore.getState().targetColumn ?? "target";
+  const taskNow = search.kind === "done" ? (search.payload.task ?? "classification") : "classification";
+  const shownFamily = done?.family ?? live?.start?.family ?? family;
+  const shownTask = done?.task ?? live?.start?.task ?? taskNow;
 
   return (
     <section className="tune-panel">
@@ -59,9 +66,18 @@ export default function TunePanel() {
       <Explainer scene="terrain" />
       <p className="hint">
         Every model has settings (hyperparameters), like how deep a tree may grow. Fathom tries a grid of two settings for one model, scores each
-        with {3}-fold cross-validation on up to 5,000 training rows, and draws the scores as a landscape: higher ground is a better score
+        with {3}-fold cross-validation on up to {TERRAIN_ROWS[family].toLocaleString("en-US")} training rows, and draws the scores as a landscape: higher
+        ground is a better score
         {scoreLabel === "R²" ? " (height = R², because this is regression)" : ""}. Held-out rows are never used.
       </p>
+      {family === "svm" && (
+        <p className="hint svm-axes">
+          Support vector machine: C is how hard it tries to fit every training row; gamma is how far one row&apos;s influence reaches (bigger = more
+          local, wigglier boundaries). gamma is shown as a multiple of scikit-learn&apos;s default (1 × default)
+          {taskNow === "regression" ? ", and C as a multiple of a rule-of-thumb value worked out from the target's spread" : ""}. Tuning skips the
+          probabilities to save time; the final model adds them.
+        </p>
+      )}
       <div className="search-row">
         <label>
           Model{" "}
@@ -105,7 +121,7 @@ export default function TunePanel() {
 
       {axes && (
         <Suspense fallback={<p className="busy">Loading the 3D viewer…</p>}>
-          <Terrain x={axes.x} y={axes.y} trials={trials} total={axes.total} scoreLabel={scoreLabel} />
+          <Terrain x={axes.x} y={axes.y} trials={trials} total={axes.total} scoreLabel={scoreLabel} family={shownFamily} task={shownTask} />
         </Suspense>
       )}
 
@@ -123,11 +139,7 @@ export default function TunePanel() {
             <>
               <p>
                 Best settings:{" "}
-                <strong>
-                  {Object.entries(bestTrial.params)
-                    .map(([k, v]) => `${k} = ${tickText(v)}`)
-                    .join(", ")}
-                </strong>{" "}
+                <strong>{settingsText(bestTrial.params, done.family, done.task)}</strong>{" "}
                 (CV {scoreLabel} {trialNums(bestTrial).score.toFixed(3)}).{" "}
                 {done.tuned.task === "regression" ? (
                   <>

@@ -18,7 +18,7 @@ import {
   type RegMistakeList,
 } from "../data/errors";
 import { errorSentence } from "../data/boundary";
-import { fmtAmount } from "../data/leaderboard";
+import { fmtAmount, isSvmModel, PLATT_NOTE, SVM_SWAP_NOTE } from "../data/leaderboard";
 import type { ErrorExplorerState } from "../scenes/useErrorExplorer";
 import type { CellValue, ErrorSummary, PredictRowPayload, RegErrorSummary, RegPredictRowPayload } from "../worker/protocol";
 import Explainer from "./Explainer";
@@ -99,6 +99,7 @@ function Explanation({ p, seen, modelLabel }: { p: PredictRowPayload; seen: bool
             .join(", ")}
         </p>
       )}
+      {p.proba && isSvmModel(p.modelId) && <p className="hint platt-note">{PLATT_NOTE}</p>}
 
       <h4>The 5 most similar training rows</h4>
       <p className="hint">
@@ -149,6 +150,7 @@ function Explanation({ p, seen, modelLabel }: { p: PredictRowPayload; seen: bool
         {linear
           ? `Each bar is the column's weight times its rescaled value. Bars to the right pushed the model towards ${p.predicted}; bars to the left pushed it away. Category parts are added back into their column.`
           : `Fathom put each column back to a typical training value (middle number or most common category), one at a time, and asked the model again. A bar is how much the chance of ${p.predicted} dropped: to the right, this value supported ${p.predicted}; to the left, it held it back. The columns work together, so this is an approximation.`}
+        {isSvmModel(p.modelId) && ` ${SVM_SWAP_NOTE}`}
       </p>
       {allNoEffect(p.contributions) ? (
         <p className="notice">
@@ -405,6 +407,7 @@ function RegExplanation({ p, seen, modelLabel, targetName }: { p: RegPredictRowP
         {linear
           ? `Each bar is the column's weight times its rescaled value, in ${targetName} units: "+12.3" means this value adds 12.3 to the prediction. The bars plus a starting value of ${fmtAmount(p.intercept ?? NaN)} add up to the prediction exactly. Category parts are added back into their column.`
           : `Fathom put each column back to a typical training value (middle number or most common category), one at a time, and asked the model again. A bar is how much the prediction changed, in ${targetName} units: to the right, this value raised the prediction; to the left, it lowered it. The columns work together, so this is an approximation.`}
+        {isSvmModel(p.modelId) && ` ${SVM_SWAP_NOTE}`}
       </p>
       {allNoEffect(p.contributions) ? (
         <p className="notice">

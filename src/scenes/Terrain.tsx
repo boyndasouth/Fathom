@@ -9,7 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import * as THREE from "three";
 import { pickNearest, throttle } from "../data/cloud";
 import { devShowFps } from "../data/devFlags";
-import { axisTitle, bestTrial, cellKey, finishedQuads, GAP_LEGEND, gapColor, gridPos, heightScale, tickText, trialNums, type HeightScale } from "../data/terrain";
+import { axisTitle, bestTrial, cellKey, finishedQuads, GAP_LEGEND, gapColor, gridPos, heightScale, settingsText, tickText, trialNums, type HeightScale } from "../data/terrain";
 import type { AnyTrialResult, TerrainAxis } from "../worker/protocol";
 
 const CANVAS_HEIGHT = 460;
@@ -29,6 +29,9 @@ export interface TerrainProps {
   total: number;
   /** M10a: what the height is: CV F1, or CV R² for regression. */
   scoreLabel?: "F1" | "R²";
+  /** M11: the family and task, so the SVM's multiplier axes are labelled "× default". */
+  family?: string;
+  task?: string;
 }
 
 interface Placed {
@@ -218,13 +221,9 @@ function FpsCounter({ target }: { target: RefObject<HTMLSpanElement | null> }) {
 
 // ---------------------------------------------------------------- the scene
 
-const fmtParams = (p: Record<string, number>) =>
-  Object.entries(p)
-    .map(([k, v]) => `${k} = ${tickText(v)}`)
-    .join(", ");
-
-export default function Terrain({ x, y, trials, total, scoreLabel = "F1" }: TerrainProps) {
+export default function Terrain({ x, y, trials, total, scoreLabel = "F1", family, task }: TerrainProps) {
   const nx = x.values.length;
+  const fmtParams = (p: Record<string, number>) => settingsText(p, family, task);
   const ny = y.values.length;
   const hs = useMemo(() => heightScale(trials.map((t) => trialNums(t).score), scoreLabel), [trials, scoreLabel]);
   const placed = useMemo(() => place(trials, x, y, hs), [trials, x, y, hs]);
@@ -239,15 +238,15 @@ export default function Terrain({ x, y, trials, total, scoreLabel = "F1" }: Terr
     const out: LabelSpec[] = [];
     x.values.forEach((v, i) => out.push({ text: tickText(v), at: [gridPos(i, nx), 0, 0.58], cls: "terrain-tick" }));
     y.values.forEach((v, j) => out.push({ text: tickText(v), at: [0.58, 0, gridPos(j, ny)], cls: "terrain-tick" }));
-    out.push({ text: axisTitle(x), at: [0, -0.02, 0.72], cls: "terrain-axis" });
-    out.push({ text: axisTitle(y), at: [0.78, -0.02, 0], cls: "terrain-axis" });
+    out.push({ text: axisTitle(x, family, task), at: [0, -0.02, 0.72], cls: "terrain-axis" });
+    out.push({ text: axisTitle(y, family, task), at: [0.78, -0.02, 0], cls: "terrain-axis" });
     out.push({
       text: scoreLabel === "R²" ? "Height = R², higher is better" : "CV F1 (higher is better)",
       at: [-0.5, 0.66, -0.5],
       cls: "terrain-axis",
     });
     return out;
-  }, [x, y, nx, ny, scoreLabel]);
+  }, [x, y, nx, ny, scoreLabel, family, task]);
 
   const shiftedLabels = useMemo(() => labels.map((l) => ({ ...l, at: lower(l.at) })), [labels]);
   const shiftedPlaced = useMemo(() => placed.map((p) => ({ ...p, pos: lower(p.pos) })), [placed]);

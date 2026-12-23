@@ -4,7 +4,7 @@ import { taskOf, type AnyModelResult, type AnySearchPayload, type SearchFamily, 
 import { fnv1a } from "./checkCode";
 
 /** Run order in Python (cheapest first); also the tie-break order. */
-export const FAMILY_ORDER = ["baseline", "logreg", "tree", "gboost", "forest", "knn"] as const;
+export const FAMILY_ORDER = ["baseline", "logreg", "tree", "gboost", "forest", "knn", "svm"] as const;
 
 export const FAMILY_CHOICES: { family: SearchFamily; label: string; defaultOn: boolean; hint: string; slowNote?: string }[] = [
   { family: "logreg", label: "Logistic regression", defaultOn: true, hint: "Fast; draws straight-line boundaries." },
@@ -12,12 +12,52 @@ export const FAMILY_CHOICES: { family: SearchFamily; label: string; defaultOn: b
   { family: "gboost", label: "Gradient boosting", defaultOn: true, hint: "Many small trees, each fixing the last one's mistakes." },
   { family: "forest", label: "Random forest", defaultOn: true, hint: "Many trees that vote; usually the slowest here." },
   { family: "knn", label: "Nearest neighbours", defaultOn: false, hint: "Looks at the most similar rows; slow to predict on big data.", slowNote: "Slow in the browser on large data" },
+  {
+    family: "svm",
+    label: "Support vector machine (RBF)",
+    defaultOn: false,
+    hint: "Draws smooth, curved boundaries between classes. Learns from at most 5,000 rows here.",
+    slowNote: "Slow in the browser on large data",
+  },
 ];
 
 /** M10a: the regression names of the same families (search.py REG_LABELS); the rest keep their names. */
 export const REG_FAMILY_LABEL: Partial<Record<SearchFamily, { label: string; hint: string }>> = {
   logreg: { label: "Linear regression (ridge)", hint: "Fast; fits a straight-line (flat) relationship to the numbers." },
+  svm: { label: "Support vector machine (RBF)", hint: "Fits a smooth curve and ignores small misses. Learns from at most 5,000 rows here." },
 };
+
+/** M11: support vector machines train on at most this many rows (SVM_MAX_ROWS in search.py). */
+export const SVM_MAX_ROWS = 5000;
+
+/** M11: shown with an SVM's probabilities (SVC's come from libsvm's Platt scaling, not from its vote). */
+export const PLATT_NOTE =
+  "Probabilities are estimated by an extra calibration step (Platt scaling), so they can disagree slightly with the predicted class.";
+
+/** M11: why the error explorer uses the swap for an SVM, not exact per-column contributions. */
+export const SVM_SWAP_NOTE =
+  "A support vector machine with an RBF kernel has no per-column weights to read: it compares the row with stored training rows (its support vectors) all at once. So there are no exact contributions, and Fathom uses the swap.";
+
+/** M11: the leaderboard's SVM model ids (the default and the tuned one). */
+export const isSvmModel = (modelId: string | null | undefined): boolean => modelId === "svm" || modelId === "svm_tuned";
+
+/**
+ * M11: "Trained on 5,000 rows (support vector machines get slow on more)" when a model's row cap
+ * (`params.maxRows`) is below the rows the search used; null when it trained on all of them.
+ */
+export function rowCapNote(r: Pick<AnyModelResult, "params">, searchRows: number | null): string | null {
+  const cap = r.params.maxRows;
+  if (typeof cap !== "number" || searchRows === null || searchRows <= cap) return null;
+  return `Trained on ${cap.toLocaleString("en-US")} rows (support vector machines get slow on more)`;
+}
+
+/** M11: how often an SVM's predicted class and its highest probability disagree on the test rows. */
+export function probaMismatchNote(n: number | undefined, holdoutRows: number | null): string | null {
+  if (n === undefined || n <= 0) return null;
+  // "1 of 69 test rows" (the plural follows the 69), but "1 test row".
+  const rows = holdoutRows === null ? `test row${n === 1 ? "" : "s"}` : `of ${holdoutRows.toLocaleString("en-US")} test rows`;
+  return `On ${n.toLocaleString("en-US")} ${rows}, the predicted class isn't the one with the highest probability.`;
+}
 
 /** The model choices for a task: the same families, with regression names where they differ. */
 export function familyChoices(task: Task): typeof FAMILY_CHOICES {

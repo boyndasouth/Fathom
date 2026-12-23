@@ -136,8 +136,8 @@ export function taskOf(x: { task?: Task } | null | undefined): Task {
 
 // ---- Payloads (M3): model search. Python (python/fathom/search.py) returns the same keys.
 
-/** Families the search runs. `svm` and `mlp_tfjs` are in ModelFamily but not offered. */
-export type SearchFamily = Extract<ModelFamily, "logreg" | "tree" | "gboost" | "forest" | "knn">;
+/** Families the search runs. `svm` is opt-in (M11); `mlp_tfjs` is in ModelFamily but not offered. */
+export type SearchFamily = Extract<ModelFamily, "logreg" | "tree" | "gboost" | "forest" | "knn" | "svm">;
 
 export interface Scores {
   accuracy: number;
@@ -162,6 +162,9 @@ export interface ModelResult {
   fitSeconds?: number;
   /** M6a: holdout confusion matrix and mistakes (every "done" model). */
   errors?: ErrorSummary;
+  /** M11, support vector machines only: holdout rows where `predict` differs from the class with the
+   *  highest probability (Platt scaling). SVM results also carry `params.maxRows` (the row cap). */
+  probaMismatch?: number;
 }
 
 export interface SearchPayload {
@@ -303,7 +306,8 @@ export function isModelResult(x: unknown): x is AnyModelResult {
     optional(x.trainF1, isScore) &&
     optional(x.overfitGap, isNum) &&
     optional(x.fitSeconds, (v) => isNum(v) && v >= 0) &&
-    optional(x.errors, (v) => isErrorSummary(v) && v.modelId === x.modelId);
+    optional(x.errors, (v) => isErrorSummary(v) && v.modelId === x.modelId) &&
+    optional(x.probaMismatch, isCount);
   // A finished model always has its scores; a skipped or failed one always says why.
   if (!base) return false;
   return x.status === "done" ? isScores(x.cv) && isScores(x.holdout) && isNum(x.overfitGap) : isStr(x.note);
@@ -682,8 +686,8 @@ export function isAnyPredictRowPayload(x: unknown): x is AnyPredictRowPayload {
 
 // ---- Payloads (M6b): hyperparameter terrain. Python: python/fathom/terrain.py.
 
-export type TuneFamily = Extract<ModelFamily, "tree" | "gboost" | "forest">;
-export const TUNE_FAMILIES: readonly TuneFamily[] = ["tree", "gboost", "forest"];
+export type TuneFamily = Extract<ModelFamily, "tree" | "gboost" | "forest" | "svm">;
+export const TUNE_FAMILIES: readonly TuneFamily[] = ["tree", "gboost", "forest", "svm"];
 export const TERRAIN_GRID = { min: 4, max: 6, default: 6 } as const;
 
 export interface TerrainAxis {

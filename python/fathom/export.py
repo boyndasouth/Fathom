@@ -587,6 +587,12 @@ def approximate_notes(state: dict, result: dict | None) -> list[str]:
         if used > search.SVM_MAX_ROWS:
             notes.append(f"Support vector machines get slow on more rows, so this model learned from a seeded sample "
                          f"of {search.SVM_MAX_ROWS:,} of those {used:,} rows.")
+    if result and result.get("engine") == "tfjs":  # M12
+        diff = result.get("shellMaxDiff")
+        notes.append("This neural network was trained in TensorFlow.js in the browser. model.pkl holds an identical "
+                     "scikit-learn copy (the same layers and weights)"
+                     + (f", which matched TensorFlow.js within {diff:.2g}" if isinstance(diff, (int, float)) else "")
+                     + ". Its cross-validation scores come from TensorFlow.js; every other number comes from the copy.")
     if result and result.get("note"):
         notes.append(str(result["note"]))
     return notes
@@ -599,7 +605,7 @@ def metadata(state: dict, model_id: str, onnx: dict, commit: str) -> dict:
     target = state["target"]
     if is_regression(state):
         return _metadata_regression(state, model_id, pipe, est, result, onnx, commit)
-    metrics = {k: result[k] for k in ("cv", "cvF1Std", "trainF1", "overfitGap", "holdout", "probaMismatch") if k in result}
+    metrics = {k: result[k] for k in ("cv", "cvF1Std", "trainF1", "overfitGap", "holdout", "probaMismatch", "shellMaxDiff") if k in result}
     metrics["rankedBy"] = "f1_macro"
     metrics["holdoutRows"] = int(len(np.asarray(state["split"][1])))
     return {
@@ -633,7 +639,7 @@ def _target_summary(state: dict) -> dict:
 
 
 def _metadata_regression(state: dict, model_id: str, pipe, est, result: dict, onnx: dict, commit: str) -> dict:
-    metrics = {k: result[k] for k in ("cv", "cvRmseStd", "trainR2", "overfitGap", "holdout") if k in result}
+    metrics = {k: result[k] for k in ("cv", "cvRmseStd", "trainR2", "overfitGap", "holdout", "shellMaxDiff") if k in result}
     metrics["rankedBy"] = "rmse"
     metrics["holdoutRows"] = int(len(np.asarray(state["split"][1])))
     target = state["target"]

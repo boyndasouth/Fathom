@@ -1,10 +1,12 @@
 // Production Pyodide worker: loads Python, writes Fathom's own .py modules into the
 // Pyodide filesystem, and answers `loadCsv`, `preflight`, `search`, `project`, `boundary`,
 // `predictRow` and `exportOnnx` (M7a: Python builds the bundle; the ONNX parity check runs here, in
-// onnxruntime-web, the same engine the test-a-row form uses).
+// onnxruntime-web, the same engine the test-a-row form uses). M12: `matrices` and `registerExternal` for the
+// neural network, which trains in its own TF.js worker.
 import { compareParity, compareRegParity, type OnnxInput, type OnnxOutputs, type ParityResult, type RegParityResult } from "../data/onnxFeeds";
+import { concatFloat32 } from "../data/mlp";
 import { loadOnnx } from "../data/onnxRun";
-import { shortPythonError, type CellValue, type Evt, type ExportFile, type ExportOnnx, type ExportPayload, type JobId, type Req } from "./protocol";
+import { shortPythonError, type CellValue, type Evt, type ExportFile, type ExportOnnx, type ExportPayload, type JobId, type MatricesPayload, type Req } from "./protocol";
 import { EXPORTER_PYPI_FALLBACK, PYODIDE_BASE, PYODIDE_FILES_JSON } from "./pyodideVersion";
 import { importPyodide, type PyModule, type PyodideInterface } from "./pyodideTypes";
 
@@ -251,6 +253,45 @@ async function exportJob(id: JobId, modelId: string): Promise<void> {
   }
 }
 
+/**
+ * M12 `matrices`: Python returns (json, then float32 bytes: Xtr, ytr, Xva per fold, then the final X and y).
+ * The arrays are transferred, not copied.
+ */
+async function matricesJob(id: JobId, cvFolds: number, maxRows: number): Promise<void> {
+  try {
+    if (initPromise) await initPromise;
+    if (!pyodide || !api) throw new Error("Python isn't ready yet. Wait for it to finish loading.");
+    const res = api.matrices(cvFolds, maxRows) as PyProxyLike;
+    let folds: number;
+    try {
+      folds = (JSON.parse(String(res.get(0))) as { folds: unknown[] }).folds.length;
+    } catch (err) {
+      res.destroy();
+      throw err;
+    }
+    const { json, bufs } = readTuple(res, 3 * folds + 2);
+    const head = json as unknown as Omit<MatricesPayload, "folds" | "final"> & { folds: { nTr: number; nVa: number }[]; final: { n: number } };
+    const payload: MatricesPayload = {
+      ...head,
+      folds: head.folds.map((f, i) => ({ ...f, Xtr: f32(bufs[3 * i]), ytr: f32(bufs[3 * i + 1]), Xva: f32(bufs[3 * i + 2]) })),
+      final: { n: head.final.n, X: f32(bufs[3 * folds]), y: f32(bufs[3 * folds + 1]) },
+    };
+    const evt: Evt = { type: "result", id, payload };
+    self.postMessage(evt, { transfer: bufs });
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : String(err);
+    console.error(`[fathom worker] job ${id} failed`, err);
+    post({ type: "error", id, message: shortPythonError(raw) });
+  }
+}
+
+/** M12 `registerExternal`: one float32 buffer for Python (kernels, biases, fold predictions, final predictions). */
+function registerExternalArgs(req: Extract<Req, { type: "registerExternal" }>): [string, Uint8Array] {
+  const data = concatFloat32([...req.weights.kernels, ...req.weights.biases, ...req.foldPredictions, req.finalPredictions]);
+  const head = { modelId: req.modelId, family: req.family, shapes: req.weights.shapes, finalRows: req.finalRows, fitSeconds: req.fitSeconds, params: req.params };
+  return [JSON.stringify(head), new Uint8Array(data.buffer)];
+}
+
 const f32 = (b: ArrayBuffer) => new Float32Array(b);
 const u8 = (b: ArrayBuffer) => new Uint8Array(b);
 const PROJECT_ARRAYS = {
@@ -321,6 +362,12 @@ self.onmessage = (e: MessageEvent<Req>) => {
       return;
     case "exportOnnx":
       void exportJob(req.id, req.modelId);
+      return;
+    case "matrices":
+      void matricesJob(req.id, req.cvFolds, req.maxRows);
+      return;
+    case "registerExternal":
+      void runJob(req.id, (a) => a.register_external(...registerExternalArgs(req)));
       return;
     default: {
       const unknown = req as { id?: string; type?: string };

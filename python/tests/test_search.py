@@ -76,7 +76,7 @@ def test_ranked_by_cv_f1_with_stable_ties():
 def test_not_offered_families_are_failed_rows_and_unknown_raises():
     p = run_search(make_state(planted.base()), ["logreg", "mlp_tfjs"], 3, 600)
     mlp = by_id(p)["mlp_tfjs"]
-    assert mlp["status"] == "failed" and "neural network was cut" in mlp["note"]
+    assert mlp["status"] == "failed" and "trains in TensorFlow.js" in mlp["note"]
     assert p["results"][-1]["modelId"] == "mlp_tfjs"
     with pytest.raises(search.SearchError, match="Unknown model family"):
         run_search(make_state(planted.base()), ["xgboost"], 3, 600)

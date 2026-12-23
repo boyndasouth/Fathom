@@ -70,7 +70,9 @@ type Req =
   | { type: "project"; id: JobId; method: "pca" | "umap"; dims: 3 }
   | { type: "boundary"; id: JobId; modelId: string; gridSize: number }
   | { type: "predictRow"; id: JobId; modelId: string; row: Record<string, unknown> }
-  | { type: "exportOnnx"; id: JobId; modelId: string };
+  | { type: "exportOnnx"; id: JobId; modelId: string }
+  | { type: "matrices"; id: JobId; cvFolds: number; maxRows: number } // M12
+  | { type: "registerExternal"; id: JobId; modelId: "mlp_tfjs"; family: "mlp_tfjs"; weights: { kernels: Float32Array[]; biases: Float32Array[]; shapes: [number, number][] }; foldPredictions: Float32Array[]; finalPredictions: Float32Array; finalRows: number; fitSeconds: number; params: Record<string, number | string> }; // M12
 
 // Events (worker -> main)
 type Evt =
@@ -243,11 +245,22 @@ Added after M9. It displaces no v1 feature. The open ship items (README GIFs, th
 Stretch goal 3 ("more model families"), first item. It displaces nothing. The README GIFs, the 60-second video and the fresh-browser test are still open and come before shipping any stretch work to the live site. It's built on its own branch and stays off by default, so default runs (and their check codes) don't change.
 - `svm` (already in `ModelFamily`) becomes a real family for both tasks. Classification: `SVC(kernel="rbf", probability=True)`. Regression: `SVR(kernel="rbf")`, with `epsilon` and `C` scaled to the training target (fixed rules, documented). It's labelled "Support vector machine (RBF)". It trains on at most 5,000 rows (2,000 for the terrain) and is marked slow, like kNN.
 - It works everywhere the other families do: leaderboard, terrain (C × gamma), the 3D view, the surface, the error explorer (typical-value swap; no linear contributions), export (ONNX only when parity passes), and test-a-row.
-- `mlp_tfjs` and the Modal fallback stay in Future work.
+- `mlp_tfjs` and the Modal fallback stay in Future work (M12 later took `mlp_tfjs` on).
 
 **Acceptance:** `svm` trains, tunes, explains and exports for one classification and one regression dataset; default runs keep their check codes; SVM runs are deterministic; the row cap and the Platt-probability note are visible.
 
 *As built (M11, branch `m11-svm`):* `SVM_MAX_ROWS = 5000` in `search.py` (`svm_rows`: seeded, stratified or target-binned); below the cap the SVM uses the search's own rows and folds. SVR's C and epsilon come from `svr_params` (Cherkassky–Ma) on each fold's training targets. SVM results carry `params.maxRows` and, for classification, `probaMismatch`. The terrain (`SVM_TERRAIN_MAX_ROWS = 2000`, probabilities off) uses C × gamma multipliers on "scale" (and, for regression, on the rule's C); the tuned model's params show the real values plus `gammaFactor` (`CFactor`). Export: SVR gets the float32 cast; SVC's probability Cast is made float64 when a category column is present. The greenhouse SVR misses ONNX parity (1.6e-4 against 1.4e-4) and ships the Python scorer. Default check codes are unchanged in the browser runtime (both classification samples, and the greenhouse sample, `88c2071c / 2ab8234f / fb758c0f`), and `tests/fixtures/regression-baseline.json` now pins regression like the classification fixture. Numbers: docs/spikes.md, M11.
+
+### M12: Neural network in TensorFlow.js (`mlp_tfjs`, stretch, added by the builder)
+Second item of stretch goal "more model families", and first on the cut list. It displaces nothing; it's opt-in, labelled experimental, built on its own branch, and can be dropped if its spike fails. The open ship items (GIFs, video, fresh-browser test) still come before stretch work goes live.
+- **Spike D first:** TF.js on a CPU-only backend (`cpu` or `wasm`, single thread) in its own worker must give bit-identical weights for the same seed, and its predictions must match a scikit-learn copy of the same network. If either fails, stop and report; the fallback is scikit-learn's `MLPClassifier`/`MLPRegressor` in Pyodide under the same family id, labelled as such.
+- **How it fits:** Python sends preprocessed, per-fold matrices to a new `tfjs.worker.ts`. TF.js trains a small dense network (ReLU hidden layers; one sigmoid unit for binary, softmax for multiclass, identity for regression with a standardised target). The trained weights go back to Python, which loads them into an equivalent scikit-learn `MLPClassifier`/`MLPRegressor` "shell". From there the leaderboard metrics, boundaries, explorer, export (ONNX/pickle) and test-a-row reuse the existing paths.
+- **Protocol additions** (the only new names): `{ type: "matrices"; id; cvFolds; maxRows }` → per-fold and final matrices; `{ type: "registerExternal"; id; modelId; family: "mlp_tfjs"; weights; foldPredictions; fitSeconds; params }` → a normal `ModelResult`.
+- Off by default; no terrain for `mlp_tfjs`; the Modal fallback stays in Future work.
+
+**Acceptance:** with `mlp_tfjs` ticked, a neural-network row appears for one classification and one regression dataset, identical across two runs; TF.js and scikit-learn predictions match within tolerance and the UI says which engine made each number; default runs keep their check codes; offline still works.
+
+*As built (M12, branch `m12-mlp`):* Spike D passed (docs/spikes.md, M12): backend `wasm` (SIMD, one thread), byte-identical twice and the same under Node as in Edge, about 3× faster than `cpu`; `cpu` is a lazy fallback where SIMD is missing (`params.backend` says which ran). TF.js 4.22.0, tfjs-core only (no `tfjs-layers`): a plain training loop with seeded Glorot starting weights and a seeded per-epoch shuffle (mulberry32), Dense 64 → 32, ReLU, L2 1e-4, Adam 1e-3, batch 64, 40 epochs, at most 10,000 rows (the search rows). `src/data/mlp.ts` (training, budget rule as search.py's), `src/worker/tfjs.worker.ts`, `src/worker/tfjsClient.ts`, `python/fathom/mlp_shell.py`. Two departures from the protocol line above: `registerExternal` also carries `finalPredictions` and `finalRows` (the final network's output on the first 500 search rows, so Python can measure `shellMaxDiff`), and its result is `{ result: ModelResult, tooGood }` so "too good to be true" is re-checked with the network included. The result carries `engine: "tfjs"` and `shellMaxDiff`; CV scores come from TF.js's fold networks, train and holdout scores from the shell (train = the final network on its own rows). A copy that misses the tolerance (1e-5 for probabilities, 1e-5 × target std for regression) makes the row "failed". Python's `search` never sees `mlp_tfjs` (the app leaves it out of the request), so default runs and their codes are unchanged. Precache gains the 425 KB SIMD `.wasm` and the 837 KB worker chunk (130 KB + 137 KB gzipped). `.gitattributes` keeps `public/samples/**` and `tests/fixtures/**` LF on every checkout.
 
 ## 6. Cut list (drop in this order if behind)
 1. TF.js neural net (`mlp_tfjs`).

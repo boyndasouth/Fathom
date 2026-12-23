@@ -114,6 +114,7 @@ Measured on the target laptop (Intel Core i5-1155G7, Intel Iris Xe, 11.7 GB RAM,
 - **The 3D boundaries are an approximation**, and the UMAP view is display only (see above).
 - **"Why this prediction"** is exact for logistic regression and approximate for the other models (it swaps one value at a time for a typical one).
 - **Support vector machines** learn from at most 5,000 rows (2,000 when tuning), because their training time grows with the square of the rows. Their probabilities come from an extra calibration step (Platt scaling), so on a few rows the predicted class isn't the most probable one; the app counts those rows. Their exported files contain training rows (the support vectors).
+- **The neural network (experimental, opt-in)** trains in TensorFlow.js in its own worker, on your CPU (WebAssembly), on at most 10,000 rows, with fixed settings (two layers of 64 and 32, 40 epochs) and no tuning. Everything after training (boundaries, explanations, export, test-a-row) uses a scikit-learn copy with the same weights, checked to match; the app shows how closely. Its results repeat exactly in Edge and Chrome; other browsers were not tested and may give slightly different numbers.
 - **CSV files** need one header row. A malformed file is refused, with the line to fix, rather than guessed. Numbers with decimal commas (for example `1,5` in a semicolon file) are read as text.
 - **ONNX:** gradient boosting with date columns gets no ONNX file. Rows where a random forest's top two classes tie exactly are skipped in the class check. The Python scorer is always included.
 - **Tested in** Edge and Chrome on Windows (desktop). Firefox, Safari and phones were not tested.
@@ -126,7 +127,7 @@ Found while building:
 - Reading numbers with decimal commas.
 - ONNX export for gradient boosting with date columns.
 - Testing in Firefox, Safari and on tablets.
-- The neural network option (TF.js), cut for time and speed. (Support vector machines came back as an opt-in family, with a row cap.)
+- More neural network options (other sizes, tuning, a GPU backend). A small TF.js network came back as an experimental opt-in family, like support vector machines.
 
 Deliberately out of scope for this version: images, text, audio, time series, clustering, anomaly detection, accounts, server-side storage, Kaggle API integration, a Chrome extension, an LLM-based "goal compiler", and paid services.
 

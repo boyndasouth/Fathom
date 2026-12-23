@@ -17,6 +17,7 @@ import pandas as pd
 
 from .boundary import boundary as run_boundary
 from . import export
+from . import mlp_shell
 from .explain import explain_row
 from .preflight import make_holdout_split, run_preflight
 from .preprocess import plan_preprocessing
@@ -94,6 +95,7 @@ def preflight(progress=None) -> str:
     STATE.pop("fitted_preprocessor", None)
     STATE.pop("fitted_preprocessor_src", None)
     STATE.pop("explain", None)
+    STATE.pop("mlp_matrices", None)
     ms = (time.perf_counter() - t0) * 1000
     return _json({"findings": findings, "columns": columns, "rows": int(len(df)), "ms": round(ms, 1)})
 
@@ -113,6 +115,8 @@ def search(models_json: str, cv_folds: int, budget_seconds: float, progress=None
         if progress:
             progress(stage, float(pct), None if partial is None else _json(partial))
 
+    if terrain is None:
+        STATE.pop("mlp_matrices", None)  # a new search: matrices from an earlier one no longer fit (M12)
     try:
         if terrain is not None:
             if not isinstance(terrain, dict):
@@ -211,3 +215,26 @@ def export_finish(model_id: str, status_json: str, commit: str = "dev"):
         raise FathomError(str(e)) from e
     onnx = json.loads(next(b for n, b in files if n == "metadata.json"))["onnx"]
     return (_json({"names": [n for n, _ in files], "onnx": onnx}), *(b for _, b in files))
+
+
+def matrices(cv_folds: int, max_rows: int):
+    """M12: the network's training data. Returns (json, bytes...): the MatricesPayload head, then float32 bytes
+    for each fold's Xtr, ytr, Xva and the final X and y (mlp_shell.matrices). Call it after `search`."""
+    if "transformer" not in STATE:
+        raise FathomError("Run the pre-flight checks first, then train models.")
+    try:
+        head, bufs = mlp_shell.matrices(STATE, int(cv_folds), int(max_rows))
+    except mlp_shell.ShellError as e:
+        raise FathomError(str(e)) from e
+    return (_json(head), *bufs)
+
+
+def register_external(head_json: str, data) -> str:
+    """M12: load a network trained in TF.js into its scikit-learn copy and score it. `data`: float32 bytes (a JS
+    Uint8Array arrives as a proxy with `to_bytes`). Returns {"result": ModelResult, "tooGood": ...} as JSON."""
+    raw = data.to_bytes() if hasattr(data, "to_bytes") else bytes(data)
+    try:
+        payload = mlp_shell.register_external(STATE, json.loads(head_json), raw)
+    except mlp_shell.ShellError as e:
+        raise FathomError(str(e)) from e
+    return _json(payload)

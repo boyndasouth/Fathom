@@ -29,6 +29,7 @@ import {
 } from "../data/boundary";
 import { gridFor, type BoundaryControlsState } from "./useBoundaries";
 import Explainer from "../ui/Explainer";
+import EngineNote from "../ui/EngineNote";
 
 // ---------------------------------------------------------------- 3D: boundary cells
 
@@ -288,6 +289,7 @@ export function BoundaryControls({ b, unavailable, wrongCount, points, regressio
   return (
     <div className="boundary-controls">
       <Explainer scene="boundaries" />
+      <EngineNote modelId={b.modelId} />
       <div className="boundary-row">
         <label>
           <input type="checkbox" checked={b.on && !disabled} disabled={disabled} onChange={(e) => b.setOn(e.target.checked)} />{" "}

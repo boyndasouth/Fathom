@@ -1,14 +1,11 @@
-// M10a: which task the app is running, and what the stages that don't support regression yet show.
-// Pure, tested in tests/regression.test.ts. Explore and Take it home get regression in M10b.
+// M10a/M10b: which task the app is running, and the regression wording of the tour.
+// Pure, tested in tests/regression.test.ts. M10b removed the "coming soon" holding states: every stage
+// supports regression, so the tour keeps all its steps and only their words change.
 import type { Task } from "../worker/protocol";
-import type { TourStep } from "../ui/tourSteps";
-
-export const REGRESSION_COMING = "Regression support for this part is coming in the next update.";
+import { REGRESSION_STEP_TEXT, type TourStep } from "../ui/tourSteps";
 
 /** Distinct target values below which a regression choice gets a "maybe these are categories" warning. */
 export const FEW_VALUES_FOR_REGRESSION = 10;
-
-export type HoldingStage = "explore" | "export";
 
 /**
  * The task the app is running: the one the checks ran with once they have (that is what Python
@@ -19,28 +16,10 @@ export function activeTask(s: { preflight: { kind: string; task?: Task }; taskTy
   return s.taskType;
 }
 
-/** What a holding stage says it can't do yet, and what already works. Null: the stage works as usual. */
-export function holdingFor(stage: HoldingStage, task: Task | null): { message: string; works: string[] } | null {
-  if (task !== "regression") return null;
-  const works = [
-    "Pre-flight checks for number targets (leakage, duplicates, ID columns, the target's spread).",
-    "Training and comparing models, ranked by RMSE, with R² and MAE.",
-    "Tuning a model on the 3D terrain (height = R²).",
-  ];
-  return {
-    message: REGRESSION_COMING,
-    works:
-      stage === "explore"
-        ? works
-        : [...works, "For now, compare models on the leaderboard; downloading a regression model comes with the next update."],
-  };
-}
-
-/** Tour steps that need a stage regression doesn't have yet (M10a): they are left out of the tour. */
-export const REGRESSION_TOUR_SKIP: readonly string[] = ["cloud", "boundaries", "errors", "export"];
-
-export function tourStepsFor<T extends Pick<TourStep, "id">>(steps: readonly T[], task: Task | null): T[] {
-  return task === "regression" ? steps.filter((s) => !REGRESSION_TOUR_SKIP.includes(s.id)) : [...steps];
+/** Every tour step, worded for the task (regression swaps in REGRESSION_STEP_TEXT; same ids, same order). */
+export function tourStepsFor<T extends Pick<TourStep, "id" | "body">>(steps: readonly T[], task: Task | null): T[] {
+  if (task !== "regression") return [...steps];
+  return steps.map((s) => (REGRESSION_STEP_TEXT[s.id] ? { ...s, body: REGRESSION_STEP_TEXT[s.id] } : s));
 }
 
 /** "Treat as" warning: a number target with only a few values is often categories in disguise. */

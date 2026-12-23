@@ -25,6 +25,10 @@ MIN_ROWS_PER_BIN = 10
 HOLDOUT_SHARE = 0.2
 # How many of the largest holdout errors a ModelResult carries.
 MAX_ERRORS = 200
+# M10b: holdout rows sent for the predicted-vs-actual scatter (evenly spread over the actual values).
+SCATTER_MAX = 2_000
+# M10b: the prediction surface cuts predictions into this many bands at the training target's quantiles.
+BANDS = 6
 
 
 class RegressionTargetError(ValueError):
@@ -125,11 +129,40 @@ def mean_reg_scores(folds: list[dict]) -> dict:
     return {k: float(np.mean([f[k] for f in folds])) for k in ("r2", "rmse", "mae")}
 
 
+def spread_sample(y: np.ndarray, max_points: int = SCATTER_MAX) -> np.ndarray:
+    """Sorted positions of at most `max_points` rows, evenly spaced by the rank of y (no randomness), so
+    small, middle and large values all appear. All rows when there are few enough."""
+    y = np.asarray(y, dtype=np.float64)
+    n = len(y)
+    if n <= max_points:
+        return np.arange(n)
+    order = np.argsort(y, kind="stable")
+    picks = np.unique(np.round(np.linspace(0, n - 1, max_points)).astype(np.int64))
+    return np.sort(order[picks])
+
+
+def band_edges(y_train: np.ndarray, bands: int = BANDS) -> list[float]:
+    """bands + 1 edges: the training target's min, its quantiles at 1/bands … (bands-1)/bands, and its max."""
+    y = np.asarray(y_train, dtype=np.float64)
+    if len(y) == 0:
+        return [0.0] * (bands + 1)
+    qs = np.quantile(y, np.linspace(0, 1, bands + 1))
+    return [float(v) for v in qs]
+
+
+def band_of(values: np.ndarray, edges: list[float]) -> np.ndarray:
+    """Band index 0…len(edges)-2 of each value: how many inner edges it is at or above."""
+    inner = np.asarray(edges[1:-1], dtype=np.float64)
+    return np.searchsorted(inner, np.asarray(values, dtype=np.float64), side="right").astype(np.uint8)
+
+
 def reg_error_summary(model_id: str, model, X_hold, y_hold: np.ndarray, row_ids: np.ndarray,
                       limit: int = MAX_ERRORS) -> dict:
     """ModelResult.errors for regression: the holdout's largest absolute errors and summary numbers.
 
-    `error` = predicted − actual, so a positive error means the model guessed too high."""
+    `error` = predicted − actual, so a positive error means the model guessed too high. M10b adds
+    `scatter`: at most SCATTER_MAX holdout rows (spread over the actual values) for the
+    predicted-vs-actual chart."""
     y = np.asarray(y_hold, dtype=np.float64)
     pred = np.asarray(model.predict(X_hold), dtype=np.float64)
     err = pred - y
@@ -138,8 +171,12 @@ def reg_error_summary(model_id: str, model, X_hold, y_hold: np.ndarray, row_ids:
     order = np.lexsort((ids, -ae))[:limit]  # largest |error| first; ties by row id
     largest = [{"rowId": int(ids[k]), "actual": round(float(y[k]), 6), "predicted": round(float(pred[k]), 6),
                 "error": round(float(err[k]), 6)} for k in order]
+    pick = spread_sample(y)
+    scatter = {"rowIds": [int(ids[k]) for k in pick], "actual": [round(float(y[k]), 6) for k in pick],
+               "predicted": [round(float(pred[k]), 6) for k in pick]}
     return {"modelId": model_id,
             "mae": round(float(ae.mean()), 6) if len(ae) else 0.0,
             "rmse": round(float(np.sqrt(np.mean(err ** 2))), 6) if len(err) else 0.0,
             "medianAbsError": round(float(np.median(ae)), 6) if len(ae) else 0.0,
-            "largest": largest}
+            "largest": largest,
+            "scatter": scatter}

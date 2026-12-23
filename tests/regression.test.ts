@@ -1,11 +1,13 @@
-// M10a: regression targets: the task override, regression payload checks, ranking, the holding gate.
+// M10a: regression targets: the task override, regression payload checks, ranking. M10b removed the holding
+// gate; its tests now check that every stage and every tour step is there for regression.
 import { beforeEach, describe, expect, it } from "vitest";
 import { familyChoices, fmtAmount, isOverfit, mergePartial, rankResults, searchCheckCode } from "../src/data/leaderboard";
 import type { ColumnProfile, DatasetProfile } from "../src/data/profile";
-import { activeTask, fewValuesWarning, holdingFor, REGRESSION_COMING, tourStepsFor } from "../src/data/task";
+import * as taskModule from "../src/data/task";
+import { activeTask, fewValuesWarning, tourStepsFor } from "../src/data/task";
 import { bestTrial, heightScale, terrainCheckCode, terrainScoreLabel, trialNums } from "../src/data/terrain";
 import { useStore } from "../src/state/store";
-import { TOUR_STEPS } from "../src/ui/tourSteps";
+import { REGRESSION_STEP_TEXT, TOUR_STEPS } from "../src/ui/tourSteps";
 import {
   classifyPartial,
   isLoadCsvResult,
@@ -184,14 +186,11 @@ describe("regression terrain", () => {
   });
 });
 
-describe("holding state (Explore and Take it home)", () => {
-  it("holds only for regression", () => {
-    expect(holdingFor("explore", "classification")).toBeNull();
-    expect(holdingFor("export", null)).toBeNull();
-    const hold = holdingFor("explore", "regression")!;
-    expect(hold.message).toBe(REGRESSION_COMING);
-    expect(hold.works.join(" ")).toMatch(/RMSE/);
-    expect(holdingFor("export", "regression")!.works.length).toBeGreaterThan(hold.works.length);
+describe("no holding state left (M10b)", () => {
+  it("the gate and its message are gone", () => {
+    expect("holdingFor" in taskModule).toBe(false);
+    expect("REGRESSION_COMING" in taskModule).toBe(false);
+    expect("REGRESSION_TOUR_SKIP" in taskModule).toBe(false);
   });
 
   it("follows the task the checks ran with, else the picker", () => {
@@ -200,12 +199,17 @@ describe("holding state (Explore and Take it home)", () => {
     expect(activeTask({ preflight: { kind: "done", task: "regression" }, taskType: null })).toBe("regression");
   });
 
-  it("leaves the 3D and export steps out of the tour for regression", () => {
-    const ids = tourStepsFor(TOUR_STEPS, "regression").map((s) => s.id);
-    expect(ids).toEqual(["load", "checks", "leaderboard"]);
-    // The kept steps keep their indices, so the tour's camera list still lines up.
-    expect(ids).toEqual(TOUR_STEPS.slice(0, ids.length).map((s) => s.id));
-    expect(tourStepsFor(TOUR_STEPS, "classification")).toHaveLength(TOUR_STEPS.length);
+  it("keeps every tour step for regression, in regression wording", () => {
+    const steps = tourStepsFor(TOUR_STEPS, "regression");
+    expect(steps.map((s) => s.id)).toEqual(TOUR_STEPS.map((s) => s.id));
+    for (const s of steps) {
+      if (REGRESSION_STEP_TEXT[s.id]) expect(s.body).toBe(REGRESSION_STEP_TEXT[s.id]);
+      else expect(s.body).toBe(TOUR_STEPS.find((t) => t.id === s.id)!.body);
+    }
+    expect(steps.find((s) => s.id === "cloud")!.body).toMatch(/2nd and 98th percentiles/);
+    expect(steps.find((s) => s.id === "boundaries")!.body).toMatch(/Bands/);
+    expect(steps.find((s) => s.id === "leaderboard")!.body).toMatch(/RMSE/);
+    expect(tourStepsFor(TOUR_STEPS, "classification")).toEqual(TOUR_STEPS);
   });
 
   it("warns when a regression target has few values", () => {

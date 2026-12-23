@@ -34,15 +34,6 @@ class FathomError(Exception):
 STATE: dict = {}
 
 
-REGRESSION_COMING = "Regression support for this part is coming in the next update."
-
-
-def _classification_only() -> None:
-    """Explore and Take it home (3D, boundaries, explanations, export) are classification only until M10b."""
-    if STATE.get("task") == "regression":
-        raise FathomError(REGRESSION_COMING)
-
-
 def _json(obj) -> str:
     return json.dumps(obj, allow_nan=False, default=lambda o: o.item() if hasattr(o, "item") else str(o))
 
@@ -139,35 +130,38 @@ def search(models_json: str, cv_folds: int, budget_seconds: float, progress=None
 
 def project(method: str, dims: int = 3):
     """Returns (json, bytes): the ProjectPayload without `values`, and `values` as raw float32 bytes.
+    Regression (M10b): (json, values bytes, target bytes), both float32.
 
     The worker turns the bytes into a Float32Array and transfers it, instead of sending nested lists.
     """
-    _classification_only()
     try:
         payload = run_project(STATE, str(method), int(dims))
     except ProjectError as e:
         raise FathomError(str(e)) from e
     values = payload.pop("values")
+    if payload.get("task") == "regression":
+        target = payload.pop("target")
+        return _json(payload), values.tobytes(), target.tobytes()
     return _json(payload), values.tobytes()
 
 
 def boundary(model_id: str, grid_size: int):
     """Returns (json, cellClass, cellConfidence, pointPred, pointCorrect): the BoundaryPayload without
     its arrays, then each array as raw bytes (uint8, float32, uint8, uint8). The worker turns them into
-    typed arrays and transfers them."""
-    _classification_only()
+    typed arrays and transfers them. Regression (M10b): (json, cellValue, pointPred, pointError), all float32."""
     try:
         payload = run_boundary(STATE, str(model_id), int(grid_size))
     except ProjectError as e:
         raise FathomError(str(e)) from e
-    arrays = [payload.pop(k) for k in ("cellClass", "cellConfidence", "pointPred", "pointCorrect")]
+    keys = (("cellValue", "pointPred", "pointError") if payload.get("task") == "regression"
+            else ("cellClass", "cellConfidence", "pointPred", "pointCorrect"))
+    arrays = [payload.pop(k) for k in keys]
     return (_json(payload), *(np.ascontiguousarray(a).tobytes() for a in arrays))
 
 
 def predict_row(model_id: str, row_json: str) -> str:
     """`row_json`: a JSON object of original values; the optional key `__rowId` names a loaded row.
-    Returns the PredictRowPayload (M6a) as JSON."""
-    _classification_only()
+    Returns the PredictRowPayload (M6a; RegPredictRowPayload for regression, M10b) as JSON."""
     try:
         row = json.loads(row_json)
     except ValueError as e:
@@ -187,8 +181,8 @@ def export_prepare(model_id: str):
     Returns (json, onnx bytes, or b"" when conversion failed). The JSON is the candidate without its
     bytes: {"ok", "reason"?, "inputs", "outputs", "opset", "parity": {"rows", "labels", "proba"}}. The
     worker runs the ONNX file on `parity.rows` with onnxruntime-web and compares, then calls
-    `export_finish` with the result."""
-    _classification_only()
+    `export_finish` with the result. Regression (M10b): `parity` is {"rows", "values", "tolerance"} and
+    the worker compares predicted values instead of classes."""
     try:
         try:
             cand = export.onnx_candidate(STATE, str(model_id))
@@ -205,8 +199,9 @@ def export_finish(model_id: str, status_json: str, commit: str = "dev"):
     ({"ok": true, "parityRows", "maxProbaDiff"} or {"ok": false, "reason"}); model.onnx is included only
     when it is ok AND `export_prepare` made a candidate for this model.
 
+    Regression: {"ok": true, "parityRows", "maxAbsDiff", "tolerance"} instead.
+
     Returns (json {"names": [...], "onnx": {...}}, bytes of each file in that order)."""
-    _classification_only()
     status = json.loads(status_json)
     held = STATE.get("export") or {}
     candidate = held.get("candidate") if held.get("modelId") == str(model_id) else None

@@ -1,6 +1,8 @@
 // Pure helpers for decision boundaries in the PCA view (M5). No React, no three.js:
 // unit-tested in tests/boundary.test.ts.
-import type { BoundaryPayload } from "../worker/protocol";
+import type { BoundaryPayload, RegBoundaryPayload } from "../worker/protocol";
+import type { ColorScale } from "./cloud";
+import { fmtAmount } from "./leaderboard";
 
 /** Default grid: 20³ = 8,000 cells. */
 export const GRID_DEFAULT = 20;
@@ -123,4 +125,80 @@ export const LOW_AGREEMENT_NOTE = "The 3D picture is a rough guide for this data
 /** The extra sentence shown under the agreement figure, or null when agreement is high enough. */
 export function lowAgreementNote(agreement: number): string | null {
   return agreement < LOW_AGREEMENT ? LOW_AGREEMENT_NOTE : null;
+}
+
+// ---------------------------------------------------------------- M10b: regression prediction surface
+
+/** What BoundaryCells draws: one class id per cell, a 0–1 confidence, the class names and the box. */
+export type CellGrid = Pick<BoundaryPayload, "cellClass" | "cellConfidence" | "gridSize" | "classes" | "bounds">;
+
+/** Bands the surface is cut into (python/fathom/regression.py BANDS). */
+export const BANDS = 6;
+/** "Regions" mode colours every cell by its value, in this many steps of the colour scale. */
+export const REGION_LEVELS = 32;
+/** Share of displayed points whose errors glow: the largest 10% by absolute error. */
+export const LARGEST_ERROR_SHARE = 0.1;
+
+/** Band of a value: how many inner edges (edges[1] … edges[5]) it is at or above (regression.py band_of). */
+export function bandOf(v: number, edges: readonly number[]): number {
+  let b = 0;
+  for (let i = 1; i < edges.length - 1; i++) if (v >= edges[i]) b = i;
+  return b;
+}
+
+export function bandIds(values: ArrayLike<number>, edges: readonly number[]): Uint8Array {
+  return Uint8Array.from({ length: values.length }, (_, i) => bandOf(values[i], edges));
+}
+
+/** "31.0 to 71.0" for each band, in target units. */
+export function bandLabels(edges: readonly number[]): string[] {
+  return edges.slice(0, -1).map((lo, i) => `${fmtAmount(lo)} to ${fmtAmount(edges[i + 1])}`);
+}
+
+/**
+ * The regression surface as a grid BoundaryCells can draw, plus one colour per id.
+ * "boundary" (shown as "Bands"): band ids, so only cells where the band changes are drawn, each in the
+ * colour of its band's middle value. "regions": every cell, coloured by its own value (REGION_LEVELS steps).
+ */
+export function regCellGrid(p: RegBoundaryPayload, mode: BoundaryMode, scale: ColorScale): { grid: CellGrid; colors: string[] } {
+  const n = p.cellValue.length;
+  const cellConfidence = new Float32Array(n).fill(1);
+  if (mode === "boundary") {
+    const colors = p.bandEdges.slice(0, -1).map((lo, i) => scale.color((lo + p.bandEdges[i + 1]) / 2));
+    return { grid: { cellClass: bandIds(p.cellValue, p.bandEdges), cellConfidence, gridSize: p.gridSize, classes: bandLabels(p.bandEdges), bounds: p.bounds }, colors };
+  }
+  const L = REGION_LEVELS;
+  const cellClass = Uint8Array.from({ length: n }, (_, i) => Math.round(scale.position(p.cellValue[i]) * (L - 1)));
+  const colors = Array.from({ length: L }, (_, k) => scale.color(scale.lo + ((scale.hi - scale.lo) * k) / (L - 1)));
+  return { grid: { cellClass, cellConfidence, gridSize: p.gridSize, classes: colors.map((_, k) => `level ${k + 1}`), bounds: p.bounds }, colors };
+}
+
+/**
+ * Drawn points whose errors glow: the largest `share` of absolute errors among the visible points
+ * (at least one when any is visible), largest first, ties by index.
+ */
+export function largestErrors(pointError: ArrayLike<number>, visible: ArrayLike<number>, share = LARGEST_ERROR_SHARE): Int32Array {
+  const idx: number[] = [];
+  for (let i = 0; i < pointError.length; i++) if (visible[i]) idx.push(i);
+  if (idx.length === 0) return new Int32Array(0);
+  const k = Math.max(1, Math.ceil(idx.length * share));
+  idx.sort((a, b) => Math.abs(pointError[b]) - Math.abs(pointError[a]) || a - b);
+  return Int32Array.from(idx.slice(0, k));
+}
+
+const pctText = (share: number) => {
+  const pct = share * 100;
+  return pct > 99 && pct < 100 ? ">99" : pct > 0 && pct < 1 ? "<1" : Math.round(pct).toString();
+};
+
+/** "This picture puts 47% of points in the same band as the real model; on average it is 24.0 off". */
+export function regAgreementNote(agreement: number, meanAbsDiff: number): string {
+  return `This picture puts ${pctText(agreement)}% of points in the same band as the real model; on average its value is ${fmtAmount(meanAbsDiff)} off`;
+}
+
+/** "Predicted 152.3, actual 210.0 (57.7 too low)". */
+export function errorSentence(predicted: number, actual: number): string {
+  const err = predicted - actual;
+  const how = Math.abs(err) < 1e-9 ? "spot on" : `${fmtAmount(Math.abs(err))} too ${err > 0 ? "high" : "low"}`;
+  return `Predicted ${fmtAmount(predicted)}, actual ${fmtAmount(actual)} (${how})`;
 }

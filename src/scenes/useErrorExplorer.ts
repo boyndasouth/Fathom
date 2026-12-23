@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { pythonBusy, useStore } from "../state/store";
 import { newJobId, runJob } from "../worker/client";
-import { isPredictRowPayload, type CellValue, type PredictRowPayload } from "../worker/protocol";
+import { isAnyPredictRowPayload, type AnyPredictRowPayload, type CellValue } from "../worker/protocol";
 
 export interface ExplainTarget {
   modelId: string;
@@ -17,7 +17,7 @@ export interface ExplainTarget {
 export type ExplainState =
   | { kind: "closed" }
   | { kind: "loading"; target: ExplainTarget }
-  | { kind: "done"; target: ExplainTarget; payload: PredictRowPayload }
+  | { kind: "done"; target: ExplainTarget; payload: AnyPredictRowPayload }
   | { kind: "error"; target: ExplainTarget; message: string };
 
 export interface ErrorExplorerState {
@@ -35,7 +35,7 @@ export function useErrorExplorer(): ErrorExplorerState {
   const runId = useStore((s) => (s.search.kind === "done" ? s.search.runId : null));
   const [shown, setShown] = useState<{ st: ExplainState; forRun: number | null }>({ st: { kind: "closed" }, forRun: null });
   // Explanations already computed for this search, by "modelId:rowId". A new search empties it.
-  const cache = useRef<{ owner: number | null; map: Map<string, PredictRowPayload> }>({ owner: null, map: new Map() });
+  const cache = useRef<{ owner: number | null; map: Map<string, AnyPredictRowPayload> }>({ owner: null, map: new Map() });
   const ticket = useRef(0);
   const alive = useRef(true);
   useEffect(() => {
@@ -67,7 +67,8 @@ export function useErrorExplorer(): ErrorExplorerState {
           modelId: target.modelId,
           row: { ...(values ?? {}), __rowId: target.rowId },
         });
-        if (!isPredictRowPayload(payload)) throw new Error("Python sent back an unexpected answer for this explanation.");
+        // M10b: a regression explanation (numbers) or a classification one (labels).
+        if (!isAnyPredictRowPayload(payload)) throw new Error("Python sent back an unexpected answer for this explanation.");
         if (payload.rowId !== target.rowId || payload.modelId !== target.modelId) throw new Error("the explanation is for a different row or model.");
         console.info(
           `[fathom] explain row ${target.rowId} with ${target.modelId}: Python ${(payload.ms / 1000).toFixed(2)} s, round trip ${((performance.now() - t0) / 1000).toFixed(2)} s`,

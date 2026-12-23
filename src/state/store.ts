@@ -64,7 +64,10 @@ export type TuneState =
 export interface TestRowMark {
   /** Position in the cloud's PCA (from Python's predictRow, the same PCA as the 3D view). */
   rowPca: [number, number, number];
+  /** The prediction as shown (a class, or for regression the formatted number). */
   predicted: string;
+  /** M10b, regression: the predicted value (the star takes its colour from the colour scale). */
+  value?: number;
   modelLabel: string;
   /** Which engine made the prediction shown to the user. */
   engine: "onnx" | "python";

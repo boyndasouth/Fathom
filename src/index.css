@@ -86,11 +86,10 @@ code { font-family: var(--font-mono); font-size: 0.9em; }
 .task { padding: 8px 12px; border-radius: 8px; }
 .task-ok { background: rgba(40, 160, 90, 0.12); }
 .task-warn { background: rgba(220, 160, 30, 0.18); }
-/* M10a: "Treat as: categories / numbers" and the regression holding note. */
+/* M10a: "Treat as: categories / numbers". */
 .task-choice { border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 8px; padding: 6px 14px; margin: 8px 0; }
 .task-choice label { display: block; margin: 4px 0; }
 .task-choice .hint { margin-left: 4px; }
-.regression-holding ul { margin: 4px 0 0; padding-left: 20px; }
 h2 { font-size: 1.2rem; margin-bottom: 0; }
 .filename { font-weight: normal; opacity: 0.7; font-size: 0.9em; margin-left: 8px; }
 .timing { margin-top: 2px; font-size: 0.8rem; opacity: 0.7; }
@@ -167,6 +166,25 @@ tr.model-skipped_budget td, tr.model-skipped_budget th, tr.model-failed td, tr.m
 .legend-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .legend-count { font-variant-numeric: tabular-nums; opacity: 0.8; }
 .legend-total { margin-top: 6px; font-size: 0.75rem; opacity: 0.7; }
+/* M10b: the regression colour bar, its clipping note and the range filter. */
+.cloud-colorbar { width: 240px; }
+.colorbar-title { font-weight: 600; margin-bottom: 4px; }
+.colorbar { height: 12px; border-radius: 4px; }
+.colorbar-ticks { display: flex; justify-content: space-between; font-size: 0.75rem; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.colorbar-clip { font-size: 0.72rem; margin: 4px 0; }
+.range-filter { border: 0; margin: 4px 0 0; padding: 0; }
+.range-filter legend { font-size: 0.78rem; padding: 0; margin-bottom: 2px; }
+.range-filter label { display: flex; align-items: center; gap: 6px; }
+.range-filter label .hint { width: 2.2em; font-size: 0.72rem; }
+.range-filter input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.legend-star { margin: 6px 0 0; font-size: 0.8rem; }
+/* M10b: predicted-vs-actual chart in the error explorer. */
+.pred-vs-actual { margin: 6px 0 0; }
+.pva-stage { position: relative; max-width: 100%; }
+.pva-stage canvas { display: block; max-width: 100%; }
+.pva-axis { position: absolute; font-size: 0.72rem; color: var(--ink-dim); pointer-events: none; }
+.pva-axis-x { bottom: -4px; left: 50%; transform: translateX(-30%); }
+.pva-axis-y { display: block; font-size: 0.72rem; color: var(--ink-dim); margin-left: 8px; }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; vertical-align: baseline; }
 .cloud-tooltip { position: absolute; pointer-events: none; background: rgba(20, 23, 29, 0.92); color: #e6e9ef; padding: 3px 8px; border-radius: 6px; font-size: 0.8rem; white-space: nowrap; }
 .cloud-row { position: absolute; top: 10px; right: 10px; bottom: 10px; width: 300px; overflow-y: auto; background: rgba(20, 23, 29, 0.94); border-radius: 8px; padding: 10px 12px; font-size: 0.85rem; }

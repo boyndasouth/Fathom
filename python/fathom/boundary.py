@@ -14,6 +14,13 @@ bytes, not JSON).
 - Points: every displayed row is predicted with the FULL pipeline on its real values (exact).
 - Agreement: the share of displayed points where that exact prediction equals the prediction at the
   point's own PCA position after the inverse transform, i.e. how faithful the 3D picture is.
+
+M10b, regression: the same grid and the same inverse PCA, but each cell carries the predicted value
+(`cellValue`). `bandEdges` cut values into regression.BANDS bands at the TRAINING target's quantiles
+(the UI draws where the band changes). Points get the exact prediction (`pointPred`) and its error
+(`pointError` = predicted − actual). Agreement is the share of displayed points whose grid prediction
+(at their own PCA position) falls in the same band as the exact prediction; `meanAbsDiff` is the mean
+absolute gap between the two, in target units. Classification payloads are unchanged.
 """
 
 from __future__ import annotations
@@ -23,7 +30,8 @@ import time
 import numpy as np
 
 from .preflight import labels
-from .project import ProjectError, project
+from .project import ProjectError, is_regression, project
+from .regression import band_edges, band_of
 
 GRID_DEFAULT = 20
 GRID_MAX = 32
@@ -88,6 +96,8 @@ def boundary(state: dict, model_id: str, grid_size: int = GRID_DEFAULT) -> dict:
     prep, est = pipe.named_steps["prep"], pipe.named_steps["est"]
     if prep is not proj["prep"]:
         raise ProjectError("This model and the 3D view use different preprocessing. Run the checks and training again.")
+    if is_regression(state):
+        return _regression_surface(state, model_id, pipe, est, proj, g, t0)
     classes = [str(c) for c in est.classes_]
     if len(classes) > MAX_CLASSES:
         raise ProjectError(f"Boundaries can show at most {MAX_CLASSES} classes; this model has {len(classes)}.")
@@ -124,5 +134,44 @@ def boundary(state: dict, model_id: str, grid_size: int = GRID_DEFAULT) -> dict:
         "pointPred": point_pred,
         "pointCorrect": point_correct,
         "agreement": round(agreement, 6),
+        "ms": round((time.perf_counter() - t0) * 1000, 1),
+    }
+
+
+def _regression_surface(state: dict, model_id: str, pipe, est, proj: dict, g: int, t0: float) -> dict:
+    """The regression payload (see the module notes)."""
+    pca, k, idx, coords = proj["pca"], int(proj["components"]), proj["idx"], proj["coords"]
+    lo, hi = grid_bounds(coords)
+    cells = grid_points(lo, hi, g)
+    cell_value = np.asarray(est.predict(pca.inverse_transform(cells[:, :k])), dtype=np.float64)
+    df, target = state["df"], state["target"]
+    y = df[target].to_numpy(dtype=np.float64)
+    edges = band_edges(y[np.asarray(state["split"][0])])
+
+    cache = proj.setdefault("points", {})
+    hit = cache.get(model_id)
+    if hit is not None and hit[0] is pipe:
+        point_pred, point_error, agreement, mean_abs = hit[1:]
+    else:
+        real = np.asarray(pipe.predict(df.drop(columns=[target]).iloc[idx]), dtype=np.float64)
+        approx = np.asarray(est.predict(pca.inverse_transform(coords[:, :k])), dtype=np.float64)
+        point_pred = real
+        point_error = real - y[idx]
+        agreement = float(np.mean(band_of(approx, edges) == band_of(real, edges))) if len(idx) else 1.0
+        mean_abs = float(np.mean(np.abs(approx - real))) if len(idx) else 0.0
+        cache[model_id] = (pipe, point_pred, point_error, agreement, mean_abs)
+
+    return {
+        "task": "regression",
+        "modelId": str(model_id),
+        "gridSize": g,
+        "projectionCode": proj["code"],
+        "bounds": {"min": [float(v) for v in lo], "max": [float(v) for v in hi]},
+        "bandEdges": [round(v, 6) for v in edges],
+        "cellValue": cell_value.astype(np.float32),
+        "pointPred": np.asarray(point_pred, dtype=np.float32),
+        "pointError": np.asarray(point_error, dtype=np.float32),
+        "agreement": round(agreement, 6),
+        "meanAbsDiff": round(mean_abs, 6),
         "ms": round((time.perf_counter() - t0) * 1000, 1),
     }

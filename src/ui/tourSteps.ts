@@ -1,7 +1,7 @@
 // Guided tour (M8a): the steps, which ones can't be shown yet (and what to do first), and the camera
 // easing. Pure, tested in tests/polish.test.ts. Tour.tsx shows the steps; scenes/TourCamera.tsx
 // moves the 3D camera.
-import { EXPLAINERS } from "./explainers";
+import { EXPLAINERS, REGRESSION_EXPLAINERS } from "./explainers";
 
 export type TourStep = {
   id: string;
@@ -66,6 +66,19 @@ export const TOUR_STEPS: readonly TourStep[] = [
     needs: "models",
   },
 ];
+
+/** M10b: tour text for a number target, by step id (steps not listed keep their classification text). */
+export const REGRESSION_STEP_TEXT: Readonly<Record<string, string>> = {
+  checks:
+    "Pre-flight checks look for common beginner mistakes: a column that gives the answer away (leakage), duplicate rows, ID columns, and a target with a long tail or far outliers. Fix or accept each finding before training.",
+  leaderboard:
+    "Fathom trains several kinds of model with cross-validation and ranks them by RMSE, the typical size of an error in your target's units (lower is better). Compare against the baseline (always guessing the average): a model that can't beat it hasn't learned anything.",
+  cloud: REGRESSION_EXPLAINERS.cloud.slice(0, 2).join(" "),
+  boundaries: REGRESSION_EXPLAINERS.boundaries.join(" "),
+  errors: REGRESSION_EXPLAINERS.errors.slice(0, 2).join(" "),
+  export:
+    "Download any model as a ZIP: a Python scorer always, and an ONNX file when its predictions match Python's within a ten-thousandth of the target's spread on the held-out rows. Then test a row of your own: you get a number, and the row appears as a star in the 3D view.",
+};
 
 /** How far the user has got. `cloud` means the 3D view is open (and models are trained). */
 export interface TourProgress {

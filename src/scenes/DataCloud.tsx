@@ -3,33 +3,44 @@
 // Picking is done in screen space on pointer events only (throttled to ~30 Hz), never per frame.
 // M9b: a sonar ping reveals the points, a pulse marks each finished model (Sonar.tsx), and the stage
 // can open full-screen. Both animations are short and stop; then the scene draws only on change.
+// M10b: a number target colours the points on a viridis scale (clipped at the 2nd–98th percentile), with a
+// colour bar and a range filter instead of the class legend; the surface and the largest errors replace the
+// decision boundaries and the wrong rows.
 import { OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
 import {
+  CLIP_NOTE,
   cloudCheckCode,
+  colorBarGradient,
+  colorScale,
   groupClasses,
   normalizeToUnitCube,
   pcAxisLabel,
   pickNearest,
+  rangeMask,
+  rangeNote,
   rowForInstance,
   samplingNote,
   throttle,
   umapCapNote,
+  valueLabels,
   type ClassGroup,
 } from "../data/cloud";
+import { errorSentence, largestErrors, regCellGrid } from "../data/boundary";
+import { fmtAmount } from "../data/leaderboard";
 import { devNoWebgl, devShowFps } from "../data/devFlags";
 import { joinText, NO_WEBGL } from "../ui/errorText";
-import { mistakeList, neighbourPoints, pointFor, rowIndexMap, type MistakeEntry } from "../data/errors";
+import { mistakeList, neighbourPoints, pointFor, regMistakeList, rowIndexMap } from "../data/errors";
 import { useStore } from "../state/store";
 import { maxDistance } from "../data/sonar";
-import ErrorPanel from "../ui/ErrorPanel";
+import ErrorPanel, { RegErrorPanel } from "../ui/ErrorPanel";
 import { useTour } from "../ui/tourState";
 import Sonar from "./Sonar";
 import { createSonarUniforms, withSonar, type SonarUniforms } from "./sonarShader";
 import TourCamera from "./TourCamera";
-import type { CellValue, ProjectPayload } from "../worker/protocol";
+import type { AnyProjectPayload, CellValue, ErrorSummary, RegErrorSummary, RegProjectPayload } from "../worker/protocol";
 import { BoundaryCells, BoundaryControls, MistakeHalos } from "./Boundaries";
 import { NeighbourLinks } from "./ErrorExplorer";
 import { TestRowStar } from "./TestRowStar";
@@ -45,8 +56,8 @@ export type UmapState =
   | { kind: "error"; message: string };
 
 export interface DataCloudProps {
-  /** PCA projection: also the source of labels, splits, row ids and original values. */
-  pca: ProjectPayload;
+  /** PCA projection: also the source of labels (or target values), splits, row ids and original values. */
+  pca: AnyProjectPayload;
   umap: UmapState;
   view: CloudView;
   onView(view: CloudView): void;
@@ -420,17 +431,73 @@ function Legend({ groups, hidden, onToggle, total, shown, yourRow }: {
   );
 }
 
-export interface RowPrediction {
-  model: string;
-  predicted: string;
-  correct: boolean;
+/** M10b: the regression legend: a colour bar in target units, the clipping note and a range filter. */
+function ColorBar({ reg, range, onRange, total, shown, yourRow }: {
+  reg: RegProjectPayload;
+  /** [from, to] in target units, or null for every value. */
+  range: [number, number] | null;
+  onRange(r: [number, number] | null): void;
+  total: number;
+  shown: number;
+  yourRow: { color: string; predicted: string; where: string } | null;
+}) {
+  const st = reg.targetStats;
+  const span = st.max - st.min;
+  const step = span > 0 ? span / 200 : 1;
+  const [from, to] = range ?? [st.min, st.max];
+  const set = (f: number, t: number) => onRange(f <= st.min && t >= st.max ? null : [Math.min(f, t), Math.max(f, t)]);
+  return (
+    <div className="cloud-legend cloud-colorbar" aria-label={`Colour scale for ${reg.targetName}`}>
+      <div className="colorbar-title">
+        {reg.targetName} <span className="hint">(colour)</span>
+      </div>
+      <div className="colorbar" style={{ background: colorBarGradient() }} role="img" aria-label={`Low ${reg.targetName} values are dark blue, high values are yellow`} />
+      <div className="colorbar-ticks">
+        <span>min {fmtAmount(st.min)}</span>
+        <span>median {fmtAmount(st.median)}</span>
+        <span>max {fmtAmount(st.max)}</span>
+      </div>
+      <p className="hint colorbar-clip">
+        {CLIP_NOTE} ({fmtAmount(st.p2)} to {fmtAmount(st.p98)}): rows beyond those take the end colours.
+      </p>
+      <fieldset className="range-filter" disabled={span <= 0}>
+        <legend>
+          Show values from <strong>{fmtAmount(from)}</strong> to <strong>{fmtAmount(to)}</strong>
+        </legend>
+        <label>
+          <span className="hint">from</span>
+          <input type="range" min={st.min} max={st.max} step={step} value={from} aria-label={`Lowest ${reg.targetName} shown`} onChange={(e) => set(Number(e.target.value), to)} />
+        </label>
+        <label>
+          <span className="hint">to</span>
+          <input type="range" min={st.min} max={st.max} step={step} value={to} aria-label={`Highest ${reg.targetName} shown`} onChange={(e) => set(from, Number(e.target.value))} />
+        </label>
+        {range && (
+          <button type="button" className="link" onClick={() => onRange(null)}>
+            Show all values
+          </button>
+        )}
+      </fieldset>
+      {yourRow && (
+        <p className="legend-star" title={`The row you entered in "Test a row" (${yourRow.where})`}>
+          <span className="star-swatch" style={{ color: yourRow.color }} aria-hidden="true">
+            ★
+          </span>{" "}
+          Your row: predicted {yourRow.predicted}
+        </p>
+      )}
+      <div className="legend-total">{rangeNote(shown, total)}</div>
+    </div>
+  );
 }
 
-function RowPanel({ pca, index, group, prediction, onClose }: {
-  pca: ProjectPayload;
+function RowPanel({ pca, index, color, label, prediction, onClose }: {
+  pca: AnyProjectPayload;
   index: number;
-  group: ClassGroup;
-  prediction: RowPrediction | null;
+  color: string;
+  /** The row's class, or for regression "target = value". */
+  label: string;
+  prediction: { line: string; wrong: boolean; model: string } | null;
   onClose(): void;
 }) {
   const target = useStore((s) => s.targetColumn);
@@ -449,12 +516,11 @@ function RowPanel({ pca, index, group, prediction, onClose }: {
         counting from 1 (the header row is not counted).
       </p>
       <p>
-        <span className="swatch" style={{ background: group.color }} /> {pca.labels[index]}
+        <span className="swatch" style={{ background: color }} /> {label}
       </p>
       {prediction && (
-        <p className={prediction.correct ? "row-pred" : "row-pred row-pred-wrong"}>
-          Predicted: <strong>{prediction.predicted}</strong>, actual: <strong>{pca.labels[index]}</strong>
-          {prediction.correct ? " (correct)" : " (wrong)"}
+        <p className={prediction.wrong ? "row-pred row-pred-wrong" : "row-pred"}>
+          <strong>{prediction.line}</strong>
           <span className="hint"> · {prediction.model}, using the whole row (not the 3D squeeze)</span>
         </p>
       )}
@@ -508,28 +574,58 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
   const raw = active === "umap" && umap.kind === "done" ? umap.coords : pca.values;
   const { positions, center, scale } = useMemo(() => normalizeToUnitCube(raw, count), [raw, count]);
 
-  const { groups, groupOf } = useMemo(() => groupClasses(pca.labels.slice(0, count)), [pca.labels, count]);
-  const hexColors = useMemo(() => Array.from(groupOf, (g) => groups[g].color), [groups, groupOf]);
-  const colors = useMemo(() => {
-    const byGroup = groups.map((g) => new THREE.Color(g.color));
-    return Array.from(groupOf, (g) => byGroup[g]);
-  }, [groups, groupOf]);
+  // M10b: a regression cloud (number target) or a classification one.
+  const reg = pca.task === "regression" ? pca : null;
+  const cls = pca.task === "regression" ? null : pca;
+  const labels = useMemo(() => (pca.task === "regression" ? valueLabels(pca.target, pca.n) : pca.labels), [pca]);
+  const valueScale = useMemo(() => (reg ? colorScale(reg.targetStats) : null), [reg]);
+  const [range, setRange] = useState<[number, number] | null>(null);
 
-  // Decision boundaries (M5): only in the 3D PCA view.
-  const b = useBoundaries(pca);
-  const boundaryOff = !webgl ? "Boundaries need 3D drawing (WebGL), which isn't available here." : view === "umap" ? "umap" : null;
-  const pred = boundaryOff === null && active === "pca" ? b.active : null;
-  const onlyMistakes = pred !== null && b.onlyMistakes;
-  const visible = useMemo(
-    () => Uint8Array.from(groupOf, (g, i) => (hidden.has(groups[g].name) || (onlyMistakes && pred!.pointCorrect[i] === 1) ? 0 : 1)),
-    [groups, groupOf, hidden, onlyMistakes, pred],
+  const { groups, groupOf } = useMemo(() => groupClasses(cls ? cls.labels.slice(0, count) : []), [cls, count]);
+  const hexColors = useMemo(
+    () => (reg && valueScale ? Array.from(reg.target.subarray(0, count), (v) => valueScale.color(v)) : Array.from(groupOf, (g) => groups[g].color)),
+    [reg, valueScale, count, groups, groupOf],
   );
+  const colors = useMemo(() => {
+    const cache = new Map<string, THREE.Color>();
+    return hexColors.map((h) => {
+      let c = cache.get(h);
+      if (!c) cache.set(h, (c = new THREE.Color(h)));
+      return c;
+    });
+  }, [hexColors]);
+
+  // Decision boundaries (M5) or the regression surface (M10b): only in the 3D PCA view.
+  const b = useBoundaries(pca);
+  const boundaryOff = !webgl ? `${reg ? "The prediction surface needs" : "Boundaries need"} 3D drawing (WebGL), which isn't available here.` : view === "umap" ? "umap" : null;
+  const shownSurface = boundaryOff === null && active === "pca" ? b.active : null;
+  const pred = shownSurface && shownSurface.task !== "regression" ? shownSurface : null;
+  const regPred = shownSurface && shownSurface.task === "regression" ? shownSurface : null;
+  const onlyMistakes = shownSurface !== null && b.onlyMistakes;
+  // Regression: the range filter decides what is shown; the largest errors are picked among those rows.
+  const inRange = useMemo(
+    () => (reg ? (range ? rangeMask(reg.target, range[0], range[1], count) : new Uint8Array(count).fill(1)) : null),
+    [reg, range, count],
+  );
+  const largest = useMemo(() => (regPred && inRange ? largestErrors(regPred.pointError.subarray(0, count), inRange) : new Int32Array(0)), [regPred, inRange, count]);
+  const largestSet = useMemo(() => new Set(largest), [largest]);
+  const visible = useMemo(() => {
+    if (inRange) {
+      if (!onlyMistakes) return inRange;
+      const v = new Uint8Array(count);
+      largest.forEach((i) => (v[i] = 1));
+      return v;
+    }
+    return Uint8Array.from(groupOf, (g, i) => (hidden.has(groups[g].name) || (onlyMistakes && pred!.pointCorrect[i] === 1) ? 0 : 1));
+  }, [inRange, onlyMistakes, largest, count, groups, groupOf, hidden, pred]);
   const wrong = useMemo(() => {
+    if (regPred) return largest;
     if (!pred) return new Int32Array(0);
     const out: number[] = [];
     for (let i = 0; i < count; i++) if (visible[i] && pred.pointCorrect[i] === 0) out.push(i);
     return Int32Array.from(out);
-  }, [pred, visible, count]);
+  }, [regPred, largest, pred, visible, count]);
+  const regGrid = useMemo(() => (regPred && valueScale ? regCellGrid(regPred, b.mode, valueScale) : null), [regPred, b.mode, valueScale]);
   const classColors = useMemo(() => {
     const byClass = new Map<string, string>();
     groups.forEach((g) => g.members.forEach((m) => byClass.set(m, g.color)));
@@ -540,7 +636,7 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
     for (let i = 0; i < count; i++) n += visible[i];
     return n;
   }, [visible, count]);
-  const modelLabel = b.models.find((m) => m.modelId === pred?.modelId)?.label ?? "";
+  const modelLabel = b.models.find((m) => m.modelId === shownSurface?.modelId)?.label ?? "";
   const radius = pointRadius(count);
   const cloudRadius = useMemo(() => maxDistance(positions, count), [positions, count]);
 
@@ -591,18 +687,29 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
   );
   const exModel = b.models.find((m) => m.modelId === b.modelId);
   const exPoints = pred && pred.modelId === b.modelId ? pred : null;
-  const mistakes = useMemo(() => mistakeList(exModel?.errors, pca, exPoints), [exModel, pca, exPoints]);
+  const exRegPoints = regPred && regPred.modelId === b.modelId ? regPred : null;
+  const mistakes = useMemo(
+    () => (cls ? mistakeList(exModel?.errors as ErrorSummary | undefined, cls, exPoints) : null),
+    [cls, exModel, exPoints],
+  );
+  const regMistakes = useMemo(
+    () => (reg ? regMistakeList(exModel?.errors as RegErrorSummary | undefined, reg, exRegPoints) : null),
+    [reg, exModel, exRegPoints],
+  );
   const exOpen = ex.open;
   const onPick = useCallback(
     (i: number | null) => {
       setPinned(i);
-      if (i === null || !pred || pred.pointCorrect[i] !== 0) return;
-      exOpen({ modelId: pred.modelId, rowId: pca.rowIds[i], index: i, seen: pca.split[i] === "train" }, valuesOf(i));
+      if (i === null || !shownSurface) return;
+      // A click on a glowing point explains it: a wrong row, or (regression) one of the largest errors.
+      const glowing = pred ? pred.pointCorrect[i] === 0 : largestSet.has(i);
+      if (!glowing) return;
+      exOpen({ modelId: shownSurface.modelId, rowId: pca.rowIds[i], index: i, seen: pca.split[i] === "train" }, valuesOf(i));
     },
-    [pred, pca.rowIds, pca.split, exOpen, valuesOf],
+    [shownSurface, pred, largestSet, pca.rowIds, pca.split, exOpen, valuesOf],
   );
   const openMistake = useCallback(
-    (m: MistakeEntry) => {
+    (m: { rowId: number; index: number | null; seen: boolean }) => {
       if (!b.modelId) return;
       const drawn = m.index !== null && m.index < count ? m.index : null;
       setPinned(drawn);
@@ -641,8 +748,9 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
   const testRow = useStore((s) => s.testRow);
   const starColor = useMemo(() => {
     if (!testRow) return "#ffffff";
+    if (valueScale) return testRow.value !== undefined ? valueScale.color(testRow.value) : "#BBBBBB";
     return groups.find((g) => g.members.includes(testRow.predicted))?.color ?? "#BBBBBB";
-  }, [groups, testRow]);
+  }, [groups, valueScale, testRow]);
   const starXyz = useMemo(
     () => (testRow && active === "pca" ? (testRow.rowPca.map((v, a) => (v - center[a]) * scale) as [number, number, number]) : null),
     [testRow, active, center, scale],
@@ -653,22 +761,31 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
   const axisLabels = useMemo(() => (pca.explainedVariance ?? [0, 0, 0]).map((s, i) => pcAxisLabel(i, s)), [pca.explainedVariance]);
   const kept = (pca.explainedVariance ?? []).reduce((a, b) => a + b, 0);
   const sampleNote = samplingNote(pca.n, pca.totalRows, seed);
-  const checkCode = useMemo(() => cloudCheckCode(raw, count, pca.labels), [raw, count, pca.labels]);
+  const checkCode = useMemo(() => cloudCheckCode(raw, count, labels), [raw, count, labels]);
   const capNote = umap.kind === "done" ? umapCapNote(umap.n, pca.n) : null;
+
+  const yourRow = testRow && { color: starColor, predicted: testRow.predicted, where: active === "pca" && webgl ? "star in the PCA view" : "shown in the 3D PCA view only" };
+  const shownLabel = (i: number) => (reg ? `${reg.targetName} = ${fmtAmount(reg.target[i])}` : cls!.labels[i]);
+  const rowPrediction = (i: number) => {
+    if (pred) {
+      const p = pred.classes[pred.pointPred[i]];
+      const ok = pred.pointCorrect[i] === 1;
+      return { line: `Predicted: ${p}, actual: ${cls!.labels[i]} (${ok ? "correct" : "wrong"})`, wrong: !ok, model: modelLabel };
+    }
+    if (regPred && reg) return { line: errorSentence(regPred.pointPred[i], reg.target[i]), wrong: largestSet.has(i), model: modelLabel };
+    return null;
+  };
 
   const overlays = (
     <>
-      <Legend
-        groups={groups}
-        hidden={hidden}
-        onToggle={toggle}
-        total={count}
-        shown={shownCount}
-        yourRow={testRow && { color: starColor, predicted: testRow.predicted, where: active === "pca" && webgl ? "star in the PCA view" : "shown in the 3D PCA view only" }}
-      />
+      {reg ? (
+        <ColorBar reg={reg} range={range} onRange={setRange} total={count} shown={shownCount} yourRow={yourRow} />
+      ) : (
+        <Legend groups={groups} hidden={hidden} onToggle={toggle} total={count} shown={shownCount} yourRow={yourRow} />
+      )}
       {hoverHere && (
         <div className="cloud-tooltip" style={{ left: hoverHere.x + 12, top: hoverHere.y + 12 }}>
-          <span className="swatch" style={{ background: hexColors[hoverHere.index] }} /> {pca.labels[hoverHere.index]} · row{" "}
+          <span className="swatch" style={{ background: hexColors[hoverHere.index] }} /> {reg ? fmtAmount(reg.target[hoverHere.index]) : cls!.labels[hoverHere.index]} · row{" "}
           {hoverRow!.toLocaleString("en-US")}
         </div>
       )}
@@ -676,10 +793,9 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
         <RowPanel
           pca={pca}
           index={pinnedHere}
-          group={groups[groupOf[pinnedHere]]}
-          prediction={
-            pred ? { model: modelLabel, predicted: pred.classes[pred.pointPred[pinnedHere]], correct: pred.pointCorrect[pinnedHere] === 1 } : null
-          }
+          color={hexColors[pinnedHere]}
+          label={shownLabel(pinnedHere)}
+          prediction={rowPrediction(pinnedHere)}
           onClose={() => setPinned(null)}
         />
       )}
@@ -757,7 +873,7 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
         )}
         {view === "umap" && webgl && umap.kind === "idle" && umapBlocked && <p className="hint">{umapBlocked} Showing the PCA view meanwhile.</p>}
         {view === "umap" && umap.kind === "error" && <p className="error">The UMAP view failed: {umap.message}</p>}
-        <BoundaryControls b={b} unavailable={boundaryOff} wrongCount={wrong.length} points={count} />
+        <BoundaryControls b={b} unavailable={boundaryOff} wrongCount={wrong.length} points={count} regression={reg !== null} />
         <p className="timing">
           {count.toLocaleString("en-US")} points · seed {seed} · cloud check code {checkCode} (the same data and seed
           always give the same code)
@@ -796,7 +912,8 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
               <Marker positions={positions} index={pinnedHere} radius={radius * 1.3} color="#ffffff" />
               {active === "pca" && <Axes labelRefs={axisLabelRefs} />}
               {pred && <BoundaryCells key={pred.gridSize} payload={pred} mode={b.mode} classColors={classColors} center={center} scale={scale} />}
-              {pred && <MistakeHalos positions={positions} wrong={wrong} radius={radius} />}
+              {regGrid && <BoundaryCells key={regGrid.grid.gridSize} payload={regGrid.grid} mode={b.mode} classColors={regGrid.colors} center={center} scale={scale} />}
+              {shownSurface && <MistakeHalos positions={positions} wrong={wrong} radius={radius} />}
               {links && <NeighbourLinks origin={links.origin} targets={links.targets} radius={radius} />}
               {starXyz && <TestRowStar xyz={starXyz} color={starColor} radius={radius} />}
               <Picker positions={positions} visible={visible} onHover={onHover} onPick={onPick} />
@@ -838,14 +955,26 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
             : "Lines to the similar rows are drawn in the PCA view only."}
         </p>
       )}
-      {b.models.length > 0 && (
+      {b.models.length > 0 && mistakes && (
         <ErrorPanel
           explorer={ex}
           list={mistakes}
-          errors={exModel?.errors}
+          errors={exModel?.errors as ErrorSummary | undefined}
           modelId={b.modelId}
           labelOf={labelOf}
           boundaryOn={exPoints !== null}
+          onOpen={openMistake}
+        />
+      )}
+      {b.models.length > 0 && regMistakes && reg && (
+        <RegErrorPanel
+          explorer={ex}
+          list={regMistakes}
+          errors={exModel?.errors as RegErrorSummary | undefined}
+          modelId={b.modelId}
+          labelOf={labelOf}
+          surfaceOn={exRegPoints !== null}
+          targetName={reg.targetName}
           onOpen={openMistake}
         />
       )}

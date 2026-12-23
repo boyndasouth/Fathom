@@ -200,8 +200,8 @@ def test_worker_api_regression_round_trip():
     assert not leakage(pf["findings"])
     p = json.loads(worker_api.search(json.dumps(FAST), 5, 600))
     assert p["task"] == "regression" and p["cvFolds"] == 5
-    with pytest.raises(worker_api.FathomError, match="coming in the next update"):
-        worker_api.project("pca", 3)
+    # M10b: the 3D view works for regression too (the M10a refusal is gone).
+    assert json.loads(worker_api.project("pca", 3)[0])["task"] == "regression"
     # Classification is still the default.
     assert json.loads(worker_api.load_csv(planted.base().to_csv(index=False), "target", 42))["task"] == "classification"
     with pytest.raises(worker_api.FathomError, match="Unknown task"):

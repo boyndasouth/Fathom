@@ -36,7 +36,7 @@ export default function Tour() {
   const hasFile = useStore((s) => s.file !== null);
   const checked = useStore((s) => s.preflight.kind === "done");
   const trained = useStore((s) => s.search.kind === "done");
-  // M10a: for a regression target the 3D and export steps are left out (those stages aren't ready yet).
+  // M10b: a regression target gets every step, in regression wording.
   const task = useStore(activeTask);
   const steps = tourStepsFor(TOUR_STEPS, task);
   // The 3D view lives in its own component; look for it while the tour is open.

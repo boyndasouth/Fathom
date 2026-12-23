@@ -8,12 +8,14 @@ Fathom is a machine-learning workbench for tables that runs entirely in your bro
 
 ## What it does
 
-1. **Load a table:** a CSV, a ZIP with one CSV inside, or one of two built-in sample datasets. DuckDB-WASM reads and profiles it: types, missing values, distinct values. Files over about 100 MB or 300,000 rows get a one-click, seeded 50,000-row sample.
+1. **Load a table:** a CSV, a ZIP with one CSV inside, or one of three built-in sample datasets. DuckDB-WASM reads and profiles it: types, missing values, distinct values. Files over about 100 MB or 300,000 rows get a one-click, seeded 50,000-row sample.
 2. **Pre-flight checks.** Before training, Fathom looks for a column that gives away the answer (leakage), duplicate rows, ID-like columns, rare classes, and test rows that also appear in training. It also shows what it will do to each column: fill missing values, scale numbers, one-hot encode categories, split dates into year, month and weekday. It suggests; it doesn't change your data.
 3. **Train and compare.** Logistic regression, a decision tree, gradient boosting and a random forest (plus nearest neighbours, off by default), next to a "most common class" baseline. Models are scored with stratified cross-validation and ranked by F1 (macro), within a time budget. A seeded, stratified 20% of rows is held out and never used for fitting. Models that score far better on rows they have seen are flagged as possibly memorising, and a score that looks too good after a leakage warning is flagged too.
 4. **Explore in 3D.** Every row is a dot, in a PCA view or a UMAP view. Turn on a model's decision boundaries, and wrong predictions glow. Click one to open the **error explorer**: its most similar training rows, what pushed the prediction, and the confusion table.
 5. **Tune.** A hyperparameter terrain: a grid of two settings, each scored with cross-validation, drawn as a surface that grows while it runs. The tuned model can join the leaderboard.
 6. **Take it with you.** Download a model as a ZIP: the fitted pipeline (`model.pkl`), a standalone `score.py`, and an ONNX file when it passes a parity check against Python. **Test a row** in the page and see it as a ★ in the 3D view.
+
+**Number targets (regression).** Pick a number column to predict (or switch "Treat as" to numbers) and every stage works for it: the checks look at the target's spread instead of rare classes; Ridge, tree, forest, gradient boosting and nearest-neighbour regressors are ranked by cross-validated RMSE (with R² and MAE) against an "always guess the average" baseline; the 3D cloud is coloured on a colour-blind-safe scale with a range filter; a prediction surface replaces the decision boundaries, and the rows with the largest errors glow; the error explorer talks in the target's own units and adds a predicted-vs-actual chart; the terrain's height is R²; and the download writes a `prediction` column. The made-up "Greenhouse yield" sample tries it out.
 
 The same CSV and the same seed always give the same results. The checks, the leaderboard, the 3D view and the terrain each show a short check code you can compare between runs.
 
@@ -105,7 +107,8 @@ Measured on the target laptop (Intel Core i5-1155G7, Intel Iris Xe, 11.7 GB RAM,
 
 ## Limitations
 
-- **Classification only**, with 2 to 20 classes. A target with more distinct values (regression) is not supported, and the app says so.
+- **One target per model:** classification with 2 to 20 classes, or regression on one number column. No multi-output, quantile or interval predictions.
+- **Regression:** Fathom doesn't transform the target (no log-transform), so a very skewed target is predicted as it is, and the checks only suggest a log. The 3D prediction surface is an approximation like the boundaries (it lands in the same band as the real model on 31–48% of points on the test files without a leak, and says so; six bands means 17% would be chance). Gradient boosting usually gets no ONNX file, because 32-bit rounding moves its predictions beyond the tolerance.
 - **The first visit downloads about 90 MB** and takes 20–30 s before training can start. The page is usable while it loads.
 - **Memory and speed:** everything runs single-threaded in one browser tab. Very large files need the 50,000-row sample, and nearest neighbours' boundary on 20,000 rows takes about 20 s.
 - **The 3D boundaries are an approximation**, and the UMAP view is display only (see above).
@@ -118,7 +121,6 @@ Measured on the target laptop (Intel Core i5-1155G7, Intel Iris Xe, 11.7 GB RAM,
 ## Future work
 
 Found while building:
-- Regression targets.
 - A server fallback for files too big for a browser tab (a SPEC stretch goal). It would be optional and clearly labelled, because the data would leave the device.
 - Reading numbers with decimal commas.
 - ONNX export for gradient boosting with date columns.

@@ -35,6 +35,10 @@ export function zipBundle(files: readonly ExportFile[], folder: string): Uint8Ar
 
 /** The status line under the download button, in plain words. */
 export function onnxStatusLine(onnx: ExportOnnx): string {
+  if (onnx.ok && "maxAbsDiff" in onnx) {
+    // M10b, regression: predictions within a tolerance (no tie rule).
+    return `Includes ONNX (checked against Python on ${onnx.parityRows} rows: every prediction within ${onnx.maxAbsDiff === 0 ? "0 (identical)" : onnx.maxAbsDiff.toPrecision(2)}, limit ${onnx.tolerance.toPrecision(2)}).`;
+  }
   if (onnx.ok) {
     const ties = onnx.tiedRowsSkipped;
     const note = ties ? `; ${ties} tied ${ties === 1 ? "row" : "rows"} skipped in the label check` : "";

@@ -254,3 +254,70 @@ export function rowForInstance(index: number, rowIds: readonly number[], count: 
   if (visible && !visible[index]) return null;
   return rowIds[index];
 }
+
+// ---------------------------------------------------------------- M10b: regression colour scale
+
+/**
+ * Viridis (matplotlib's sequential, colour-blind-safe scale) at 0, 0.1, …, 1. The darkest purple is
+ * hard to see on Fathom's dark background, so the scale used starts at VIRIDIS_START.
+ */
+export const VIRIDIS = ["#440154", "#482475", "#414487", "#355f8d", "#2a788e", "#21918c", "#22a884", "#44bf70", "#7ad151", "#bddf26", "#fde725"] as const;
+export const VIRIDIS_START = 0.12;
+export const CLIP_NOTE = "Colours clipped at the 2nd–98th percentile";
+
+const hexToRgb = (h: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number];
+const VIRIDIS_RGB = VIRIDIS.map(hexToRgb);
+
+/** Viridis at t in [0, 1] (clamped), linearly blended between the 11 stops, as "#rrggbb". */
+export function viridis(t: number): string {
+  const x = Math.min(1, Math.max(0, Number.isFinite(t) ? t : 0)) * (VIRIDIS.length - 1);
+  const i = Math.min(VIRIDIS.length - 2, Math.floor(x));
+  const f = x - i;
+  const a = VIRIDIS_RGB[i];
+  const b = VIRIDIS_RGB[i + 1];
+  return `#${[0, 1, 2].map((k) => Math.round(a[k] + (b[k] - a[k]) * f).toString(16).padStart(2, "0")).join("")}`;
+}
+
+export interface ColorScale {
+  /** Values at or below `lo` get the first colour, at or above `hi` the last. */
+  lo: number;
+  hi: number;
+  /** 0–1 position of a value on the scale, after clipping. */
+  position(v: number): number;
+  color(v: number): string;
+}
+
+/** The cloud's scale: viridis from VIRIDIS_START, clipped at the drawn values' 2nd and 98th percentiles. */
+export function colorScale(stats: { p2: number; p98: number }): ColorScale {
+  const lo = stats.p2;
+  const hi = stats.p98;
+  const position = (v: number) => (hi > lo ? Math.min(1, Math.max(0, (v - lo) / (hi - lo))) : 0.5);
+  return { lo, hi, position, color: (v) => viridis(VIRIDIS_START + (1 - VIRIDIS_START) * position(v)) };
+}
+
+/** CSS linear-gradient stops for the colour bar (left = low values). */
+export function colorBarGradient(steps = 10): string {
+  const stops = Array.from({ length: steps + 1 }, (_, i) => viridis(VIRIDIS_START + ((1 - VIRIDIS_START) * i) / steps));
+  return `linear-gradient(to right, ${stops.join(", ")})`;
+}
+
+/** 1 for every value inside [from, to] (inclusive; NaN bounds mean "no limit"), else 0. */
+export function rangeMask(values: ArrayLike<number>, from: number, to: number, count = values.length): Uint8Array {
+  const lo = Number.isFinite(from) ? from : -Infinity;
+  const hi = Number.isFinite(to) ? to : Infinity;
+  const out = new Uint8Array(count);
+  for (let i = 0; i < count; i++) out[i] = values[i] >= lo && values[i] <= hi ? 1 : 0;
+  return out;
+}
+
+/** "1,204 of 5,000 points shown", or "5,000 points" when the range filter hides none. */
+export function rangeNote(shown: number, total: number): string {
+  return shown < total ? `${shown.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} points shown` : `${total.toLocaleString("en-US")} points`;
+}
+
+/** Target values as text for the cloud check code (float32 values, so `String` is exact and stable). */
+export function valueLabels(target: Float32Array, n = target.length): string[] {
+  const out = new Array<string>(n);
+  for (let i = 0; i < n; i++) out[i] = String(target[i]);
+  return out;
+}

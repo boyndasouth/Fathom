@@ -1,11 +1,24 @@
 // Pure helpers for the hyperparameter terrain (M6b). No React, no three.js: unit-tested in tests/terrain.test.ts.
-import type { TerrainAxis, TerrainPayload, TrialResult } from "../worker/protocol";
+import type { AnyTerrainPayload, AnyTrialResult, TerrainAxis, TrialResult } from "../worker/protocol";
 import { fnv1a } from "./checkCode";
 
 /** Overfit gap (train F1 − CV F1) at which the surface is fully red. */
 export const GAP_RED = 0.15;
 /** Height of the surface's top in the 3D view (the grid spans −0.5…0.5 on x and z). */
 export const TERRAIN_HEIGHT = 0.6;
+
+/**
+ * M10a: one trial's numbers whatever the task. Classification: CV F1 (height), its spread, train F1.
+ * Regression: CV R², its spread, train R². `label` names the score ("F1" or "R²").
+ */
+export function trialNums(t: AnyTrialResult): { score: number; std: number; train: number; label: "F1" | "R²" } {
+  return t.task === "regression"
+    ? { score: t.score, std: t.scoreStd, train: t.trainScore, label: "R²" }
+    : { score: t.cvF1, std: t.cvF1Std, train: t.trainF1, label: "F1" };
+}
+
+/** The score a terrain's height shows: "F1", or "R²" for regression (M10a). */
+export const terrainScoreLabel = (p: { task?: string } | null | undefined): "F1" | "R²" => (p?.task === "regression" ? "R²" : "F1");
 
 /** Grid index → position in the 3D view: evenly spaced steps from −0.5 to 0.5. */
 export function gridPos(index: number, n: number): number {
@@ -44,16 +57,16 @@ export interface HeightScale {
 const f2 = (v: number) => v.toFixed(2);
 
 /** Heights rescaled to the observed score range, so small differences are visible. The label says so. */
-export function heightScale(scores: readonly number[]): HeightScale {
+export function heightScale(scores: readonly number[], unit: "F1" | "R²" = "F1"): HeightScale {
   if (scores.length === 0) return { lo: 0, hi: 1, height: () => 0, label: null };
   const lo = Math.min(...scores);
   const hi = Math.max(...scores);
   const span = hi - lo;
   if (span < 1e-9) {
-    return { lo, hi, height: () => TERRAIN_HEIGHT / 2, label: `Flat: every finished setting scores ${lo.toFixed(3)} F1` };
+    return { lo, hi, height: () => TERRAIN_HEIGHT / 2, label: `Flat: every finished setting scores ${lo.toFixed(3)} ${unit}` };
   }
   const shown = f2(lo) === f2(hi) ? `${lo.toFixed(3)}–${hi.toFixed(3)}` : `${f2(lo)}–${f2(hi)}`;
-  return { lo, hi, height: (s) => ((s - lo) / span) * TERRAIN_HEIGHT, label: `Height zoomed to ${shown} F1` };
+  return { lo, hi, height: (s) => ((s - lo) / span) * TERRAIN_HEIGHT, label: `Height zoomed to ${shown} ${unit}` };
 }
 
 /** Overfit gap → colour (r, g, b in 0–1): cool blue-green at 0, red at GAP_RED or more. */
@@ -76,11 +89,13 @@ export function tickText(v: number): string {
   return Number.isInteger(v) ? String(v) : String(Number(v.toPrecision(3)));
 }
 
-/** The best trial so far: highest CV F1, ties to the lower j, then lower i (as terrain.py). */
-export function bestTrial<T extends Pick<TrialResult, "i" | "j" | "cvF1">>(trials: readonly T[]): T | null {
+/** The best trial so far: highest CV F1 (regression: CV R²), ties to the lower j, then lower i (as terrain.py). */
+export function bestTrial<T extends AnyTrialResult>(trials: readonly T[]): T | null {
   let best: T | null = null;
   for (const t of trials) {
-    if (!best || t.cvF1 > best.cvF1 || (t.cvF1 === best.cvF1 && (t.j < best.j || (t.j === best.j && t.i < best.i)))) best = t;
+    const s = trialNums(t).score;
+    const b = best ? trialNums(best).score : -Infinity;
+    if (!best || s > b || (s === b && (t.j < best.j || (t.j === best.j && t.i < best.i)))) best = t;
   }
   return best;
 }
@@ -94,7 +109,17 @@ export function optimisticNote(tried: number): string {
   return `Best of ${tried} setting${tried === 1 ? "" : "s"}: its CV score is a little optimistic. The held-out score is the fair one.`;
 }
 
-/** Code for a terrain's trials (order, settings and scores; timings left out): same data and seed, same code. */
-export function terrainCheckCode(p: Pick<TerrainPayload, "family" | "trials" | "skipped">): string {
-  return fnv1a(JSON.stringify({ f: p.family, s: p.skipped, t: p.trials.map((t) => [t.i, t.j, t.cvF1, t.cvF1Std, t.trainF1]) }));
+/** Code for a terrain's trials (order, settings and scores; timings left out): same data and seed, same code.
+ *  Classification trials give the same code as before M10. */
+export function terrainCheckCode(p: Pick<AnyTerrainPayload, "family" | "skipped"> & { trials: readonly AnyTrialResult[] }): string {
+  return fnv1a(
+    JSON.stringify({
+      f: p.family,
+      s: p.skipped,
+      t: p.trials.map((t) => {
+        const n = trialNums(t);
+        return [t.i, t.j, n.score, n.std, n.train];
+      }),
+    }),
+  );
 }

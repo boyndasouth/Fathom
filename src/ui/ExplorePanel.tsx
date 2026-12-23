@@ -5,7 +5,7 @@ import { UMAP_MAX_POINTS } from "../data/cloud";
 import type { CloudView, UmapState } from "../scenes/DataCloud";
 import { pythonBusy, useStore, type PreflightState } from "../state/store";
 import { newJobId, runJob } from "../worker/client";
-import { isProjectPayload, type ProjectMethod, type ProjectPayload } from "../worker/protocol";
+import { isAnyProjectPayload, type AnyProjectPayload, type ProjectMethod } from "../worker/protocol";
 import { runUmap, type UmapRun } from "../worker/umapClient";
 import Explainer from "./Explainer";
 
@@ -14,14 +14,15 @@ const DataCloud = lazy(() => import("../scenes/DataCloud"));
 type PcaState =
   | { kind: "idle" }
   | { kind: "loading" }
-  | { kind: "done"; payload: ProjectPayload }
+  | { kind: "done"; payload: AnyProjectPayload }
   | { kind: "error"; message: string };
 
 const TRAINING_NOTE = "Training or tuning is running, so the UMAP layout waits until it finishes (both would compete for your processor).";
 
-async function fetchProjection(method: ProjectMethod): Promise<ProjectPayload> {
+async function fetchProjection(method: ProjectMethod): Promise<AnyProjectPayload> {
   const payload = await runJob({ type: "project", id: newJobId(`project-${method}`), method, dims: 3 });
-  if (!isProjectPayload(payload)) throw new Error("Python sent back an unexpected answer for the data cloud.");
+  // M10b: a regression projection carries target values instead of classes.
+  if (!isAnyProjectPayload(payload)) throw new Error("Python sent back an unexpected answer for the data cloud.");
   return payload;
 }
 
@@ -56,7 +57,7 @@ function Explorer() {
   // UMAP starts only when asked for, and never while a model search is running.
   const umapStarted = useRef(false);
   const startUmap = useCallback(
-    async (base: ProjectPayload) => {
+    async (base: AnyProjectPayload) => {
       if (umapStarted.current || pythonBusy(useStore.getState())) return;
       umapStarted.current = true;
       setUmap({ kind: "running", stage: "Preparing the features", pct: 0 });
@@ -147,8 +148,8 @@ export default function ExplorePanel() {
     <section className="explore-panel">
       <h2>Explore your data</h2>
       <p className="hint">
-        Every dot is one of your rows, coloured by its target class. Drag to turn the view, scroll to zoom, hover a dot to
-        see what it is, and click it to see the whole row.
+        Every dot is one of your rows, coloured by its {pf.task === "regression" ? "target value (dark blue is low, yellow is high)" : "target class"}.
+        Drag to turn the view, scroll to zoom, hover a dot to see what it is, and click it to see the whole row.
       </p>
       <Explainer scene="cloud" />
       <Explorer key={runId(pf)} />

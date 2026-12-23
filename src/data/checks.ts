@@ -7,12 +7,13 @@ import { csvTextForPython } from "./ingest";
 
 export async function runChecks(): Promise<void> {
   const store = useStore.getState();
-  const { profile, targetColumn, seed, sampled } = store;
-  if (!profile || !targetColumn) return;
+  const { profile, targetColumn, seed, sampled, taskType } = store;
+  if (!profile || !targetColumn || !taskType) return;
+  const task = taskType;
   // If the user changes the file, sample or target while this runs, drop the stale result.
   const stillCurrent = () => {
     const s = useStore.getState();
-    return s.profile === profile && s.targetColumn === targetColumn && s.preflight.kind === "running";
+    return s.profile === profile && s.targetColumn === targetColumn && s.taskType === task && s.preflight.kind === "running";
   };
   const onProgress = (stage: string, pct: number) => {
     if (stillCurrent()) useStore.getState().setPreflight({ kind: "running", stage, pct });
@@ -23,7 +24,7 @@ export async function runChecks(): Promise<void> {
     const csvText = await csvTextForPython();
     if (!stillCurrent()) return;
     onProgress("Reading the data in Python", 3);
-    const loaded = await runJob({ type: "loadCsv", id: newJobId("loadCsv"), csvText, targetColumn, seed });
+    const loaded = await runJob({ type: "loadCsv", id: newJobId("loadCsv"), csvText, targetColumn, seed, task });
     if (!isLoadCsvResult(loaded)) throw new Error("Python sent back an unexpected answer while reading the data.");
     if (!stillCurrent()) return;
     const payload = await runJob({ type: "preflight", id: newJobId("preflight") }, onProgress);
@@ -35,6 +36,7 @@ export async function runChecks(): Promise<void> {
       checkCode: preflightCheckCode(payload),
       droppedMissingTarget: loaded.droppedMissingTarget,
       sampled,
+      task: loaded.task ?? "classification",
     });
   } catch (err) {
     if (stillCurrent()) {

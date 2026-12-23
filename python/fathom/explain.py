@@ -19,6 +19,14 @@ PCA view: the 3D picture agrees with the real models on only about 56–66% of p
     per fitted model.
 - `error_summary(...)`: holdout confusion matrix and the holdout mistakes, most confident first.
   search.py attaches it to every finished model as ModelResult.errors.
+
+M10b, regression (state["task"] == "regression"): the prediction is a number, with its percentile among
+the training targets. Neighbours carry actual and predicted values, and the summary gives their range
+and median. Ridge gets the exact linear contribution in target units (coef × scaled value, one-hot
+parts summed; the contributions plus the intercept rebuild the prediction). Every other model gets the
+typical-value swap as the change in the predicted value (prediction − prediction with that column
+typical). Permutation importance is the increase in RMSE (target units) when a column is shuffled.
+Classification is unchanged.
 """
 
 from __future__ import annotations
@@ -30,13 +38,13 @@ from collections import Counter
 import numpy as np
 import pandas as pd
 from sklearn.inspection import permutation_importance
-from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.metrics import confusion_matrix
 from sklearn.neighbors import NearestNeighbors
 
 from .preflight import labels
 from .preprocess import fitted_preprocessor
-from .project import ProjectError, _json_value, project
+from .project import ProjectError, _json_value, is_regression, project
 
 NEIGHBOURS = 5
 # Columns shown per neighbour: the ones that differ most from the clicked row.
@@ -58,6 +66,7 @@ METHOD_LABELS = {
     "typical_value_swap": "Change when this value is replaced by a typical one (approximate)",
 }
 IMPORTANCE_LABEL = "Permutation importance on held-out rows"
+REG_IMPORTANCE_LABEL = "Permutation importance on held-out rows (increase in RMSE)"
 
 
 # ---------------------------------------------------------------- helpers
@@ -160,8 +169,9 @@ def _context(state: dict) -> dict:
             typical[c] = float(med) if pd.notna(med) else np.nan
         else:
             typical[c] = typical_category(s)
+    y_all = df[target].to_numpy(dtype=np.float64) if is_regression(state) else labels(df[target])
     ctx = {"prep": prep, "train_idx": train_idx, "Xt_train": Xt_train, "nn": nn, "owners": owners,
-           "typical": typical, "y_all": labels(df[target]), "importance": {}}
+           "typical": typical, "y_all": y_all, "importance": {}}
     state["explain"] = ctx
     return ctx
 
@@ -226,7 +236,9 @@ def global_importance(state: dict, model_id: str) -> list[dict]:
     used = set(ctx["owners"])
     out: list[dict] = []
     if len(test_idx) >= 2:
-        res = permutation_importance(pipe, X, y, n_repeats=IMPORTANCE_REPEATS, random_state=seed)
+        # Regression: the score is minus the RMSE, so a drop in score is the increase in RMSE.
+        scoring = "neg_root_mean_squared_error" if is_regression(state) else None
+        res = permutation_importance(pipe, X, y, n_repeats=IMPORTANCE_REPEATS, random_state=seed, scoring=scoring)
         out = [{"column": str(c), "mean": _round(m), "std": _round(s)}
                for c, m, s in zip(X.columns, res.importances_mean, res.importances_std) if str(c) in used]
         out.sort(key=lambda d: (-d["mean"], d["column"]))
@@ -258,6 +270,8 @@ def explain_row(state: dict, model_id: str, row: dict, row_id: int | None = None
     prep, est = pipe.named_steps["prep"], pipe.named_steps["est"]
     if prep is not ctx["prep"]:
         raise ProjectError("This model was trained with different preprocessing. Run the checks and training again.")
+    if is_regression(state):
+        return _explain_regression(state, ctx, model_id, est, prep, row, row_id, pos, t0)
     classes = _classes(est)
     owners = ctx["owners"]
 
@@ -354,6 +368,126 @@ def explain_row(state: dict, model_id: str, row: dict, row_id: int | None = None
         payload["actual"] = actual
     if proba is not None:
         payload["proba"] = proba
+    return payload
+
+
+# ---------------------------------------------------------------- regression
+
+
+def fmt_amount(x: float) -> str:
+    """A target value in plain digits, like the leaderboard (src/data/leaderboard.ts fmtAmount):
+    whole numbers with commas from 1,000, otherwise about 4 significant digits."""
+    x = float(x)
+    if not math.isfinite(x):
+        return "–"
+    a = abs(x)
+    if a >= 1000:
+        return f"{x:,.0f}"
+    if a == 0:
+        return "0"
+    decimals = min(10, max(0, 3 - math.floor(math.log10(a))))
+    return f"{x:,.{decimals}f}"
+
+
+def percentile_of(value: float, y_train: np.ndarray) -> float:
+    """Share of training targets (0–100) strictly below `value`: "higher than 64% of training rows"."""
+    y = np.asarray(y_train, dtype=np.float64)
+    return float(np.mean(y < float(value)) * 100) if len(y) else 0.0
+
+
+def ridge_contributions(est, xt: np.ndarray, owners: list[str]) -> tuple[dict[str, float], float]:
+    """Per original column: coef × scaled value (one-hot parts summed), and the intercept. Their sum is
+    the prediction, in target units."""
+    coef = np.asarray(est.coef_, dtype=np.float64).ravel()
+    return _sum_by_owner(coef * xt, owners), float(np.asarray(est.intercept_, dtype=np.float64).ravel()[0])
+
+
+def neighbour_summary_regression(actuals: list[float]) -> str:
+    if not actuals:
+        return "There are no training rows to compare with"
+    lo, hi, med = min(actuals), max(actuals), float(np.median(actuals))
+    span = fmt_amount(lo) if lo == hi else f"{fmt_amount(lo)}–{fmt_amount(hi)}"
+    return f"Similar rows have actual values {span} (median {fmt_amount(med)})"
+
+
+def _explain_regression(state: dict, ctx: dict, model_id: str, est, prep, row: dict, row_id, pos, t0) -> dict:
+    owners = ctx["owners"]
+    X_row = build_row(state, row, pos)
+    xt = np.asarray(prep.transform(X_row), dtype=np.float64)
+    pred = float(est.predict(xt)[0])
+    values = {c: X_row[c].iloc[0] for c in X_row.columns}
+    train_idx, Xt_train, y_all = ctx["train_idx"], ctx["Xt_train"], ctx["y_all"]
+
+    k_query = min(NEIGHBOURS + 1, len(train_idx))
+    dist, nbr = ctx["nn"].kneighbors(xt, n_neighbors=k_query)
+    cand = sorted(zip(dist[0], nbr[0]), key=lambda t: (round(float(t[0]), 12), int(train_idx[t[1]])))
+    picked = [(d, j) for d, j in cand if pos is None or int(train_idx[j]) != pos][:NEIGHBOURS]
+    nbr_j = np.asarray([j for _, j in picked], dtype=int)
+    nbr_pos = train_idx[nbr_j]
+    nbr_pred = [float(p) for p in est.predict(Xt_train[nbr_j])] if len(nbr_j) else []
+    gaps = ((Xt_train[nbr_j] - xt) ** 2).sum(axis=0) if len(nbr_j) else np.zeros(xt.shape[1])
+    col_gap = _sum_by_owner(gaps, owners)
+    shown_cols = [c for c, _ in sorted(col_gap.items(), key=lambda kv: (-kv[1], kv[0]))[:NEIGHBOUR_COLUMNS]]
+
+    proj = state.get("projection") or {}
+    if "pca" not in proj:
+        project(state, "pca")
+        proj = state["projection"]
+    pca, kc = proj["pca"], int(proj["components"])
+
+    def pca3(X: np.ndarray) -> list[list[float]]:
+        out = np.zeros((len(X), 3))
+        if len(X):
+            out[:, :kc] = pca.transform(X)
+        return [[_round(v) for v in r] for r in out]
+
+    row_ids = _row_positions(state)
+    df = state["df"]
+    nbr_pca = pca3(Xt_train[nbr_j])
+    neighbours = [{
+        "rowId": int(row_ids[p]),
+        "distance": _round(d),
+        "actual": _round(y_all[p]),
+        "predicted": _round(nbr_pred[i]),
+        "pca": nbr_pca[i],
+        "values": {c: _json_value(df[c].iloc[p]) for c in shown_cols},
+    } for i, ((d, _), p) in enumerate(zip(picked, nbr_pos))]
+
+    payload_extra = {}
+    if isinstance(est, Ridge):
+        method = "linear_contribution"
+        effects, intercept = ridge_contributions(est, xt[0], owners)
+        payload_extra["intercept"] = _round(intercept)
+    else:
+        method = "typical_value_swap"
+        cols = list(dict.fromkeys(owners))
+        swapped = pd.concat([X_row] * len(cols), ignore_index=True)
+        for i, c in enumerate(cols):
+            _set(swapped, i, c, ctx["typical"][c])
+        p_new = np.asarray(est.predict(prep.transform(swapped)), dtype=np.float64)
+        effects = {c: float(pred - p) for c, p in zip(cols, p_new)}
+
+    payload = {
+        "task": "regression",
+        "modelId": str(model_id),
+        "predicted": _round(pred),
+        "percentile": round(percentile_of(pred, y_all[train_idx]), 3),
+        "neighbours": neighbours,
+        "neighbourSummary": neighbour_summary_regression([n["actual"] for n in neighbours]),
+        "contributions": _top(effects, values),
+        "method": method,
+        "methodLabel": METHOD_LABELS[method],
+        "globalImportance": global_importance(state, model_id),
+        "importanceLabel": REG_IMPORTANCE_LABEL,
+        **payload_extra,
+        "rowPca": pca3(xt)[0],
+        "rowValues": {c: _json_value(v) for c, v in values.items()},
+        "ms": round((time.perf_counter() - t0) * 1000, 1),
+    }
+    if row_id is not None:
+        payload["rowId"] = row_id
+    if pos is not None:
+        payload["actual"] = _round(y_all[pos])
     return payload
 
 

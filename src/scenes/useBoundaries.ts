@@ -1,22 +1,30 @@
 // M5 boundary state: which model, which mode, the computed grids, and the requests to Python.
 // Requests start from user actions only (never from an effect) and never while training runs.
+// M10b: the same state drives the regression prediction surface (RegBoundaryPayload).
 import { useCallback, useMemo, useRef, useState } from "react";
 import { GRID_DEFAULT, GRID_FINE, type BoundaryMode } from "../data/boundary";
 import { pythonBusy, useStore } from "../state/store";
 import { newJobId, runJob } from "../worker/client";
-import { isBoundaryPayload, type BoundaryPayload, type ModelResult, type ProjectPayload, type SearchPayload } from "../worker/protocol";
+import {
+  isAnyBoundaryPayload,
+  taskOf,
+  type AnyBoundaryPayload,
+  type AnyModelResult,
+  type AnyProjectPayload,
+  type AnySearchPayload,
+} from "../worker/protocol";
 
 export interface BoundaryControlsState {
   /** Trained models, best first (the leaderboard's order). */
-  models: ModelResult[];
+  models: AnyModelResult[];
   /** The picked model (defaults to the top-ranked one). */
   modelId: string | null;
   on: boolean;
   mode: BoundaryMode;
   fine: boolean;
   onlyMistakes: boolean;
-  /** The boundary on screen, or null. */
-  active: BoundaryPayload | null;
+  /** The boundary (or regression surface) on screen, or null. */
+  active: AnyBoundaryPayload | null;
   /** Label of the model being computed, or null. */
   loading: string | null;
   error: string | null;
@@ -32,23 +40,24 @@ export interface BoundaryControlsState {
 export const gridFor = (mode: BoundaryMode, fine: boolean) => (mode === "boundary" && fine ? GRID_FINE : GRID_DEFAULT);
 
 /** Boundary state for one PCA cloud. Requests start from user actions only, never during training. */
-export function useBoundaries(pca: ProjectPayload): BoundaryControlsState {
+export function useBoundaries(pca: AnyProjectPayload): BoundaryControlsState {
   const search = useStore((s) => s.search);
   const busy = useStore(pythonBusy);
-  const searchPayload: SearchPayload | null = search.kind === "done" ? search.payload : null;
+  // Only a search of the same task as the cloud (Python holds one dataset, so they always match).
+  const searchPayload: AnySearchPayload | null = search.kind === "done" && taskOf(search.payload) === taskOf(pca) ? search.payload : null;
   // The search run: adding a tuned model changes the payload but not the run (other models are unchanged).
   const runId = search.kind === "done" ? search.runId : null;
-  const models = useMemo(() => (searchPayload ? searchPayload.results.filter((r) => r.status === "done") : []), [searchPayload]);
+  const models = useMemo<AnyModelResult[]>(() => (searchPayload ? (searchPayload.results as AnyModelResult[]).filter((r) => r.status === "done") : []), [searchPayload]);
   const [on, setOnState] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const [mode, setModeState] = useState<BoundaryMode>("boundary");
   const [fine, setFineState] = useState(false);
   const [onlyMistakes, setOnlyMistakes] = useState(false);
-  const [shown, setShown] = useState<{ payload: BoundaryPayload; forRun: number } | null>(null);
+  const [shown, setShown] = useState<{ payload: AnyBoundaryPayload; forRun: number } | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Boundaries already computed for this search, by "modelId:gridSize". A new search empties it.
-  const cache = useRef<{ owner: number | null; map: Map<string, BoundaryPayload> }>({ owner: null, map: new Map() });
+  const cache = useRef<{ owner: number | null; map: Map<string, AnyBoundaryPayload> }>({ owner: null, map: new Map() });
   const ticket = useRef(0);
 
   const modelId = models.some((m) => m.modelId === picked) ? picked : (models[0]?.modelId ?? null);
@@ -75,7 +84,7 @@ export function useBoundaries(pca: ProjectPayload): BoundaryControlsState {
       setLoading(models.find((m) => m.modelId === id)?.label ?? id);
       try {
         const payload = await runJob({ type: "boundary", id: newJobId(`boundary-${id}`), modelId: id, gridSize: g });
-        if (!isBoundaryPayload(payload, pca.n)) throw new Error("Python sent back an unexpected answer for the boundary.");
+        if (!isAnyBoundaryPayload(payload, pca.n) || taskOf(payload) !== taskOf(pca)) throw new Error("Python sent back an unexpected answer for the boundary.");
         if (payload.projectionCode !== pca.projectionCode) {
           throw new Error("this boundary was computed for a different data cloud. Close and open the 3D view again.");
         }
@@ -88,7 +97,7 @@ export function useBoundaries(pca: ProjectPayload): BoundaryControlsState {
         if (mine === ticket.current) setLoading(null);
       }
     },
-    [models, pca.n, pca.projectionCode, runId],
+    [models, pca, runId],
   );
 
   const setOn = useCallback(

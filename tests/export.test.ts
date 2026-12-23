@@ -255,7 +255,7 @@ describe("the ZIP", () => {
   it("finds the ONNX file and its inputs in a bundle", () => {
     const got = onnxFromBundle(okPayload());
     expect(got?.bytes).toEqual(ONNX_BYTES);
-    expect(got?.doc.outputs.classes).toEqual(["0", "1"]);
+    expect((got?.doc.outputs as { classes?: string[] } | undefined)?.classes).toEqual(["0", "1"]);
     expect(onnxFromBundle({ modelId: "m", files: BASE, onnx: { ok: false, reason: "x" }, ms: 1 })).toBeNull();
     const broken = okPayload();
     broken.files = [...BASE, { name: "model.onnx", bytes: ONNX_BYTES }, { name: "onnx_inputs.json", bytes: enc("{") }];

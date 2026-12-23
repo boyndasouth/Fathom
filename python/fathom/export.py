@@ -24,7 +24,10 @@ pipeline instead, built from the same fitted objects:
   multiplies by 1/std, which is off by one unit in the last place often enough to flip a tree split).
   skl2onnx then casts the joined features to float32 for the estimator, as sklearn's trees also do.
 The candidate ships only if it agrees with Python on PARITY_ROWS held-out rows: same predicted class
-on every row, and every probability within PARITY_PROBA_TOL. In the browser the check runs in
+on every row, and every probability within PARITY_PROBA_TOL. M10b, regression: every predicted value
+within REG_PARITY_REL_TOL × the training target's standard deviation (no tie rule), the model's single
+output is "prediction", score.py writes a `prediction` column, and metadata.json and the model card
+carry `task: "regression"` and R², RMSE and MAE. Classification bundles are unchanged. In the browser the check runs in
 onnxruntime-web, on inputs built by the same TypeScript code the test-a-row form uses
 (src/data/onnxFeeds.ts); on desktop it runs in onnxruntime with `feeds_from_records` below, which
 follows the same rules.
@@ -44,12 +47,12 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.base import BaseEstimator, TransformerMixin
+from sklearn.base import BaseEstimator, TransformerMixin, is_regressor
 from sklearn.pipeline import Pipeline
 
 from . import preprocess
 from .preflight import labels
-from .project import ProjectError, _json_value
+from .project import ProjectError, _json_value, is_regression
 
 PARITY_ROWS = 200
 PARITY_PROBA_TOL = 1e-4
@@ -57,6 +60,8 @@ PARITY_PROBA_TOL = 1e-4
 # either engine may call differently, so the class check skips it (and counts it); probabilities are
 # still compared on every row.
 TIE_TOL = 1e-9
+# Regression: largest allowed |ONNX − Python| as a share of the training target's standard deviation.
+REG_PARITY_REL_TOL = 1e-4
 ONNX_OPSET = 17  # default ONNX domain
 ONNX_ML_OPSET = 3  # ai.onnx.ml
 # Installed with micropip in the browser on the first export (src/worker/pyodide.worker.ts pins the
@@ -73,6 +78,15 @@ LIMITS_TEXT = [
     "or source it may do worse.",
     "It predicts a class and how sure it is. It does not explain why; Fathom's error explorer does that "
     "in the browser.",
+]
+
+REG_LIMITS_TEXT = [
+    LIMITS_TEXT[0],
+    LIMITS_TEXT[1],
+    "It predicts one number per row, with no range or error bar. The held-out RMSE above is the typical size "
+    "of its errors. It does not explain why; Fathom's error explorer does that in the browser.",
+    "Fathom did not transform the target (for example with a log), so a very skewed target is predicted as it "
+    "is; large values may be predicted less well.",
 ]
 
 
@@ -209,6 +223,10 @@ def mirror(pipe: Pipeline) -> tuple[Pipeline, list[dict]]:
     return Pipeline([("prep", prep), ("est", est)]), inputs
 
 
+def _is_trees(est) -> bool:
+    return hasattr(est, "estimators_") or hasattr(est, "tree_") or hasattr(est, "_predictors")
+
+
 def plain_reason(e: Exception) -> str:
     """A short, readable reason for a failed conversion."""
     msg = str(e).strip().splitlines()[0] if str(e).strip() else ""
@@ -223,6 +241,29 @@ def plain_reason(e: Exception) -> str:
     return f"Converting to ONNX failed ({type(e).__name__}: {msg[:200]})."
 
 
+def _match_output_cast(onx) -> None:
+    """kNN regressor fix (M10b): when the preprocessing hands float32 to the estimator (any category or date
+    column), skl2onnx casts the neighbours' targets to float32 before the final ReduceMean but still declares
+    a float64 output, and onnxruntime refuses the file. If the output's producer reads a Cast to float32 and
+    the output is declared float64, cast to float64 instead (the stored targets are float64, so nothing is
+    lost). Any graph without that exact shape is left alone."""
+    from onnx import TensorProto
+
+    out = onx.graph.output[0]
+    if out.type.tensor_type.elem_type != TensorProto.DOUBLE:
+        return
+    producer = {o: n for n in onx.graph.node for o in n.output}
+    last = producer.get(out.name)
+    if last is None or not last.input:
+        return
+    cast = producer.get(last.input[0])
+    if cast is None or cast.op_type != "Cast":
+        return
+    for a in cast.attribute:
+        if a.name == "to" and a.i == TensorProto.FLOAT:
+            a.i = TensorProto.DOUBLE
+
+
 def convert(pipe: Pipeline) -> tuple[bytes, list[dict], dict]:
     """(model.onnx bytes, input descriptions with their final names, output description).
     Raises on failure (use `plain_reason` for the message)."""
@@ -232,9 +273,17 @@ def convert(pipe: Pipeline) -> tuple[bytes, list[dict], dict]:
     _register_converters()
     est = pipe.named_steps["est"]
     model, inputs = mirror(pipe)
+    if is_regressor(est) and _is_trees(est):
+        # Tree regressors: skl2onnx keeps float64 into a TreeEnsembleRegressor, whose float64 output
+        # onnxruntime rejects. scikit-learn's trees compare float32 features anyway, so cast first.
+        from skl2onnx.sklapi import CastTransformer
+
+        model = Pipeline([("prep", model.named_steps["prep"]), ("cast", CastTransformer(dtype=np.float32)),
+                          ("est", est)])
     initial = [(s["name"], StringTensorType([None, 1]) if s["type"] == "string" else DoubleTensorType([None, 1]))
                for s in inputs]
-    onx = to_onnx(model, initial_types=initial, options={id(est): {"zipmap": False}},
+    reg = is_regressor(est)
+    onx = to_onnx(model, initial_types=initial, options=None if reg else {id(est): {"zipmap": False}},
                   target_opset={"": ONNX_OPSET, "ai.onnx.ml": ONNX_ML_OPSET})
     graph_inputs = [i.name for i in onx.graph.input]
     if len(graph_inputs) != len(inputs):
@@ -243,6 +292,11 @@ def convert(pipe: Pipeline) -> tuple[bytes, list[dict], dict]:
         spec["name"] = name
         spec["shape"] = ["N", 1]
     outs = [o.name for o in onx.graph.output]
+    if reg:
+        if len(outs) < 1:
+            raise ExportError("The ONNX file has no output.")
+        _match_output_cast(onx)
+        return onx.SerializeToString(), inputs, {"prediction": outs[0]}
     if len(outs) < 2:
         raise ExportError("The ONNX file doesn't output class probabilities.")
     classes = [str(c) for c in est.classes_]
@@ -345,13 +399,44 @@ def onnx_candidate(state: dict, model_id: str) -> dict:
     except Exception as e:  # skl2onnx raises many types; the reason is what matters
         return {"ok": False, "reason": plain_reason(e)}
     _, X = parity_rows(state)
-    proba = np.asarray(pipe.predict_proba(X), dtype=np.float64)
     trees = hasattr(pipe.named_steps["est"], "estimators_") or hasattr(pipe.named_steps["est"], "tree_") \
         or hasattr(pipe.named_steps["est"], "_predictors")
+    if is_regression(state):
+        return {"ok": True, "task": "regression", "onnx": onnx_bytes, "inputs": inputs, "outputs": outputs,
+                "opset": ONNX_OPSET,
+                "parity": {"rows": records_of(X), "values": [float(v) for v in pipe.predict(X)],
+                           "tolerance": reg_tolerance(state),
+                           "roundsBefore": "the trees" if trees else "the model"}}
+    proba = np.asarray(pipe.predict_proba(X), dtype=np.float64)
     return {"ok": True, "onnx": onnx_bytes, "inputs": inputs, "outputs": outputs, "opset": ONNX_OPSET,
             "parity": {"rows": records_of(X), "labels": [str(p) for p in pipe.predict(X)],
                        "proba": [[float(p) for p in r] for r in proba],
                        "roundsBefore": "the trees" if trees else "the model"}}
+
+
+def reg_tolerance(state: dict) -> float:
+    """Largest allowed |ONNX − Python| for a regression model: REG_PARITY_REL_TOL × the training target's
+    standard deviation (a tiny fixed floor when every training target is the same)."""
+    y = state["df"][state["target"]].to_numpy(dtype=np.float64)[np.asarray(state["split"][0])]
+    sd = float(np.std(y)) if len(y) else 0.0
+    return float(REG_PARITY_REL_TOL * sd) if sd > 0 else 1e-9
+
+
+def parity_result_regression(expected: dict, got_values) -> dict:
+    """Compare Python's predicted values with the ONNX file's. {"ok", "parityRows", "maxAbsDiff", "tolerance", "reason"?}"""
+    want = np.asarray(expected["values"], dtype=np.float64)
+    got = np.asarray(got_values, dtype=np.float64).ravel()
+    n, tol = len(want), float(expected["tolerance"])
+    if len(got) != n:
+        return {"ok": False, "parityRows": n, "maxAbsDiff": None, "tolerance": tol,
+                "reason": "The ONNX file gave a different number of answers than Python."}
+    diff = float(np.max(np.abs(got - want))) if n else 0.0
+    if math.isnan(diff):
+        diff = math.inf
+    out = {"parityRows": n, "maxAbsDiff": diff, "tolerance": tol}
+    if not diff <= tol:
+        return {**out, "ok": False, "reason": rounding_reason(diff, expected.get("roundsBefore", "the model"))}
+    return {**out, "ok": True}
 
 
 def tied_rows(proba) -> list[int]:
@@ -400,10 +485,17 @@ def onnxruntime_check(candidate: dict) -> dict:
     """Desktop parity check with onnxruntime (not available in Pyodide; the browser uses onnxruntime-web)."""
     import onnxruntime as ort
 
-    sess = ort.InferenceSession(candidate["onnx"], providers=["CPUExecutionProvider"])
-    feeds = feeds_from_records(candidate["inputs"], candidate["parity"]["rows"])
-    out = dict(zip([o.name for o in sess.get_outputs()], sess.run(None, feeds)))
+    try:
+        sess = ort.InferenceSession(candidate["onnx"], providers=["CPUExecutionProvider"])
+        feeds = feeds_from_records(candidate["inputs"], candidate["parity"]["rows"])
+        out = dict(zip([o.name for o in sess.get_outputs()], sess.run(None, feeds)))
+    except Exception as e:  # onnxruntime raises its own types; the reason is what matters
+        msg = str(e).strip().splitlines()[0][:200] if str(e).strip() else type(e).__name__
+        return {"ok": False, "parityRows": len(candidate["parity"]["rows"]),
+                "reason": f"onnxruntime couldn't run the ONNX file ({msg})."}
     o = candidate["outputs"]
+    if candidate.get("task") == "regression":
+        return parity_result_regression(candidate["parity"], out[o["prediction"]])
     return parity_result(candidate["parity"], out[o["label"]], out[o["probabilities"]])
 
 
@@ -450,6 +542,11 @@ def self_check(state: dict, pipe: Pipeline) -> dict:
     pos, X = parity_rows(state)
     source = state.get("source_rows")
     ids = (np.asarray(source) if source is not None else np.arange(len(state["df"])))[pos] + 1
+    if is_regression(state):
+        y = state["df"][state["target"]].to_numpy(dtype=np.float64)
+        return {"csvRows": int(state.get("csv_rows", len(state["df"]))), "rowIds": [int(i) for i in ids],
+                "actual": [float(y[p]) for p in pos], "predicted": [float(v) for v in pipe.predict(X)],
+                "tolerance": 1e-6 * max(1.0, float(np.max(np.abs(y))) if len(y) else 1.0)}
     y = labels(state["df"][state["target"]])
     proba = np.asarray(pipe.predict_proba(X), dtype=np.float64)
     return {"csvRows": int(state.get("csv_rows", len(state["df"]))), "rowIds": [int(i) for i in ids],
@@ -477,6 +574,8 @@ def metadata(state: dict, model_id: str, onnx: dict, commit: str) -> dict:
     est = pipe.named_steps["est"]
     result = (state.get("results") or {}).get(model_id) or {}
     target = state["target"]
+    if is_regression(state):
+        return _metadata_regression(state, model_id, pipe, est, result, onnx, commit)
     metrics = {k: result[k] for k in ("cv", "cvF1Std", "trainF1", "overfitGap", "holdout") if k in result}
     metrics["rankedBy"] = "f1_macro"
     metrics["holdoutRows"] = int(len(np.asarray(state["split"][1])))
@@ -503,11 +602,56 @@ def metadata(state: dict, model_id: str, onnx: dict, commit: str) -> dict:
     }
 
 
+def _target_summary(state: dict) -> dict:
+    y = state["df"][state["target"]].to_numpy(dtype=np.float64)[np.asarray(state["split"][0])]
+    if not len(y):
+        return {"min": 0.0, "median": 0.0, "max": 0.0, "std": 0.0}
+    return {"min": float(y.min()), "median": float(np.median(y)), "max": float(y.max()), "std": float(np.std(y))}
+
+
+def _metadata_regression(state: dict, model_id: str, pipe, est, result: dict, onnx: dict, commit: str) -> dict:
+    metrics = {k: result[k] for k in ("cv", "cvRmseStd", "trainR2", "overfitGap", "holdout") if k in result}
+    metrics["rankedBy"] = "rmse"
+    metrics["holdoutRows"] = int(len(np.asarray(state["split"][1])))
+    target = state["target"]
+    return {
+        "madeWith": "Fathom",
+        "fathomCommit": commit,
+        "task": "regression",
+        "modelId": model_id,
+        "label": result.get("label", model_id),
+        "family": result.get("family", model_id),
+        "estimator": type(est).__name__,
+        "params": result.get("params") or {},
+        "target": target,
+        "targetTraining": _target_summary(state),
+        "columns": _columns(state),
+        "featureColumns": [str(c) for c in state["df"].columns if c != target],
+        "metrics": metrics,
+        "seed": int(state["seed"]),
+        "preflight": [{"check": f["check"], "severity": f["severity"], "title": f["title"]}
+                      for f in state.get("findings", [])],
+        "notes": approximate_notes(state, result),
+        "versions": _versions(),
+        "onnx": onnx,
+        "selfCheck": self_check(state, pipe),
+    }
+
+
 def _fmt(x) -> str:
     return "n/a" if x is None else f"{x:.3f}"
 
 
+def _amount(x) -> str:
+    if x is None:
+        return "n/a"
+    from .explain import fmt_amount
+    return fmt_amount(x)
+
+
 def model_card(meta: dict) -> str:
+    if meta.get("task") == "regression":
+        return model_card_regression(meta)
     m = meta["metrics"]
     hold, cv = m.get("holdout") or {}, m.get("cv") or {}
     used = [c["name"] for c in meta["columns"] if c["used"]]
@@ -596,6 +740,93 @@ def model_card(meta: dict) -> str:
     return "\n".join(lines)
 
 
+def model_card_regression(meta: dict) -> str:
+    m = meta["metrics"]
+    hold, cv = m.get("holdout") or {}, m.get("cv") or {}
+    used = [c["name"] for c in meta["columns"] if c["used"]]
+    left = [c["name"] for c in meta["columns"] if not c["used"]]
+    onnx = meta["onnx"]
+    t = meta["targetTraining"]
+    target = meta["target"]
+    lines = [
+        f"# {meta['label']}: predicts \"{target}\" (a number)",
+        "",
+        "Made with Fathom, in the browser, on the trainer's own computer. No data was uploaded.",
+        "",
+        "## What it was trained on",
+        "",
+        f"- Target column: `{target}`, a number (regression). In the training rows it runs from {_amount(t['min'])} "
+        f"to {_amount(t['max'])} (median {_amount(t['median'])}).",
+        f"- Columns it uses ({len(used)}): {', '.join(f'`{c}`' for c in used)}.",
+    ]
+    if left:
+        lines.append(f"- Columns it leaves out ({len(left)}): {', '.join(f'`{c}`' for c in left)} "
+                     "(IDs, free text, or columns with only one value).")
+    lines += [
+        f"- Seed: {meta['seed']}. The same CSV and seed give the same model.",
+        "",
+        "## How well it did",
+        "",
+        f"On {m['holdoutRows']:,} held-out rows (never used for training):",
+        "",
+        f"| R² | RMSE (in {target} units) | MAE (in {target} units) |",
+        "|---|---|---|",
+        f"| {_fmt(hold.get('r2'))} | {_amount(hold.get('rmse'))} | {_amount(hold.get('mae'))} |",
+        "",
+        "R² is 1 for perfect predictions and 0 for always guessing the average. RMSE is the typical size of an "
+        "error (large errors count extra); MAE is the average size of an error.",
+        "",
+        f"Cross-validation RMSE: {_amount(cv.get('rmse'))} (R² {_fmt(cv.get('r2'))}). Fathom ranked the models by "
+        "cross-validation RMSE, lowest first.",
+        "",
+        "## Approximate",
+        "",
+        *[f"- {n}" for n in meta["notes"]],
+        "",
+        "## Pre-flight findings when it was trained",
+        "",
+    ]
+    lines += [f"- {f['severity']}: {f['title']}" for f in meta["preflight"]] or ["- None."]
+    lines += ["", "## Known limits", "", *[f"- {x}" for x in REG_LIMITS_TEXT]]
+    if meta["family"].startswith("knn"):
+        lines.append("- Nearest neighbours: model.pkl leaves out its search tree, because the tree's arrays depend on "
+                     "the computer that built it. score.py rebuilds the identical tree, so its predictions match the "
+                     "browser's. If you load model.pkl yourself without score.py, it searches every row instead (same "
+                     "neighbours, slower; on exact distance ties it may pick a different neighbour).")
+        lines.append("- Nearest neighbours keeps its training rows (after preprocessing) inside model.pkl"
+                     + (" and model.onnx" if onnx.get("ok") else "") + ". Share these files only where sharing that data is OK.")
+    lines += [
+        "",
+        "## Files",
+        "",
+        "- `score.py`: `python score.py input.csv > predictions.csv` writes one `prediction` per row, in "
+        f"`{target}` units. `python score.py --check training.csv` re-scores the held-out rows of the CSV you "
+        "trained on and compares them with what Fathom predicted in the browser.",
+        "- `model.pkl`: the fitted scikit-learn pipeline (preprocessing + model). Load it only from a source you "
+        "trust: loading a pickle can run code.",
+        "- `fathom/`: the preprocessing steps the pickle needs. Keep this folder next to `model.pkl`.",
+        "- `requirements.txt`: the library versions that trained the model (`pip install -r requirements.txt`).",
+        "- `metadata.json`: columns, scores, settings and versions, for programs to read. For `score.py --check` it "
+        f"also lists the row numbers, true values and predictions of up to {PARITY_ROWS} held-out rows (no other "
+        "values from your data).",
+    ]
+    if onnx.get("ok"):
+        lines += [
+            f"- `model.onnx`: the same model as an ONNX file (opset {onnx['opset']}), for onnxruntime and other ONNX "
+            f"tools. Checked against Python on {onnx['parityRows']} held-out rows: every prediction within "
+            f"{onnx['maxAbsDiff']:.2g} of Python's (the limit was {onnx['tolerance']:.2g}, 1/10,000 of the target's "
+            "spread). Its output `prediction` is a 32-bit number.",
+            "- `onnx_inputs.json`: what the ONNX file expects. One input per column, shape [N, 1]: numbers as "
+            "float64 (NaN when missing), categories as strings (\"\" when missing). Dates are NOT parsed inside "
+            "the ONNX file: send each date column as three numbers `<column>__year`, `__month`, `__weekday` "
+            "(Monday = 0).",
+        ]
+    else:
+        lines.append(f"- No ONNX file: {onnx.get('reason', 'not available')} Use `score.py` instead.")
+    lines += ["", "Made with Fathom.", ""]
+    return "\n".join(lines)
+
+
 def requirements(versions: dict, with_onnx: bool) -> str:
     lines = [
         f"# The versions that trained this model (Python {versions['python']} in the browser, via Pyodide).",
@@ -613,7 +844,8 @@ def requirements(versions: dict, with_onnx: bool) -> str:
 SCORE_PY = r'''"""Score new rows with the model in this folder. Made with Fathom.
 
     python score.py input.csv > predictions.csv
-        One output row per input row: the predicted class, then one probability per class.
+        One output row per input row: the predicted class, then one probability per class (for a model
+        that predicts a number: one `prediction` column).
     python score.py --check training.csv
         Re-score the held-out rows of the CSV you trained on in Fathom and compare them with the
         predictions Fathom made in the browser. Use it to check this folder works on this computer.
@@ -688,7 +920,9 @@ def features(df, meta):
     return X[meta["featureColumns"]]
 
 
-def predict(model, X):
+def predict(model, X, meta=None):
+    if meta is not None and meta.get("task") == "regression":
+        return pd.DataFrame({"prediction": model.predict(X)})
     out = pd.DataFrame({"predicted": model.predict(X)})
     proba = model.predict_proba(X)
     for i, c in enumerate(model.classes_):
@@ -703,6 +937,8 @@ def check(path, model, meta):
         raise SystemExit(f"This CSV has {len(df):,} data rows, but the one Fathom trained on had {sc['csvRows']:,}. "
                          "Use the same CSV (if Fathom used a sample of a large file, this check isn't possible).")
     rows = df.iloc[[i - 1 for i in sc["rowIds"]]]
+    if meta.get("task") == "regression":
+        return check_regression(rows, model, meta, sc)
     actual = rows[meta["target"]].astype(str).tolist()
     if actual != sc["actual"]:
         raise SystemExit("The target values of the held-out rows don't match: this isn't the CSV Fathom trained on.")
@@ -719,6 +955,28 @@ def check(path, model, meta):
     return 1
 
 
+def check_regression(rows, model, meta, sc):
+    """Same held-out rows; predictions within a tolerance (the browser and this computer may round the
+    last digits differently)."""
+    actual = pd.to_numeric(rows[meta["target"]], errors="coerce").to_numpy(dtype=float)
+    want_actual = np.asarray(sc["actual"], dtype=float)
+    if len(actual) != len(want_actual) or not np.allclose(actual, want_actual, rtol=1e-9, atol=1e-9):
+        raise SystemExit("The target values of the held-out rows don't match: this isn't the CSV Fathom trained on.")
+    got = predict(model, features(rows, meta), meta)["prediction"].to_numpy(dtype=float)
+    want = np.asarray(sc["predicted"], dtype=float)
+    n = len(rows)
+    diff = float(np.max(np.abs(got - want))) if n else 0.0
+    tol = float(sc["tolerance"])
+    close = int(np.sum(np.abs(got - want) <= tol))
+    print(f"{close} of {n} held-out rows got the same prediction as in Fathom (within {tol:.1e}); "
+          f"largest difference {diff:.1e}.")
+    if close == n:
+        print("OK: this folder works on this computer.")
+        return 0
+    print("MISMATCH: this computer's predictions differ from the browser's. Check requirements.txt versions.")
+    return 1
+
+
 def main(argv):
     if len(argv) == 3 and argv[1] == "--check":
         model, meta = load()
@@ -727,7 +985,7 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         return 2
     model, meta = load()
-    out = predict(model, features(read_csv(argv[1], meta), meta))
+    out = predict(model, features(read_csv(argv[1], meta), meta), meta)
     out.to_csv(sys.stdout, index=False, lineterminator="\n")
     return 0
 
@@ -740,6 +998,18 @@ INIT_PY = '"""Preprocessing steps used by model.pkl (copied from Fathom). Keep t
 
 
 def onnx_inputs_doc(candidate: dict) -> dict:
+    if candidate.get("task") == "regression":
+        return {
+            "about": "Inputs of model.onnx. One tensor per input, shape [N, 1]. Numbers: float64, NaN when missing. "
+                     "Categories: string, \"\" when missing. Dates are split BEFORE the model: send <column>__year, "
+                     "<column>__month and <column>__weekday (Monday = 0) as float64, NaN when the date is missing. "
+                     "The output is one predicted number per row.",
+            "task": "regression",
+            "inputs": [{k: s[k] for k in ("name", "column", "kind", "part", "type", "shape", "missing") if k in s}
+                       for s in candidate["inputs"]],
+            "outputs": {"prediction": candidate["outputs"]["prediction"], "predictionType": "float32"},
+            "opset": candidate["opset"],
+        }
     return {
         "about": "Inputs of model.onnx. One tensor per input, shape [N, 1]. Numbers: float64, NaN when missing. "
                  "Categories: string, \"\" when missing. Dates are split BEFORE the model: send <column>__year, "
@@ -758,7 +1028,14 @@ def bundle_files(state: dict, model_id: str, candidate: dict | None, onnx_status
     "parityRows", "maxProbaDiff"} or {"ok": False, "reason"}); model.onnx ships only when it is ok."""
     pipe = _model(state, model_id)
     ok = bool(onnx_status.get("ok")) and candidate is not None and candidate.get("ok")
-    onnx = ({"ok": True, "sizeBytes": len(candidate["onnx"]), "parityRows": int(onnx_status["parityRows"]),
+    if is_regression(state):
+        onnx = ({"ok": True, "sizeBytes": len(candidate["onnx"]), "parityRows": int(onnx_status["parityRows"]),
+                 "maxAbsDiff": float(onnx_status["maxAbsDiff"]), "tolerance": float(onnx_status["tolerance"]),
+                 "opset": int(candidate["opset"])}
+                if ok else {"ok": False, "reason": str(onnx_status.get("reason") or "Not available.")})
+    else:
+        onnx = None
+    onnx = onnx or ({"ok": True, "sizeBytes": len(candidate["onnx"]), "parityRows": int(onnx_status["parityRows"]),
              "maxProbaDiff": float(onnx_status["maxProbaDiff"]),
              "tiedRowsSkipped": int(onnx_status.get("tiedRowsSkipped", 0)), "opset": int(candidate["opset"])}
             if ok else {"ok": False, "reason": str(onnx_status.get("reason") or "Not available.")})

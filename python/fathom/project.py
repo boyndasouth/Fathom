@@ -12,6 +12,11 @@ except that `values` is a float32 numpy array (worker_api sends it as raw bytes,
   space with `inverse_transform`.
 - "umap": the transformed feature matrix (reduced to UMAP_MAX_DIMS with PCA when wider), which
   UMAP-js lays out in the browser. UMAP is display only.
+
+M10b, regression (state["task"] == "regression"): the display rows are a seeded sample stratified on
+the target's quantile bins (regression.regression_rows), and the payload carries the target values
+(`target`, raw float32 bytes like `values`) and their spread (`targetStats`) instead of labels and
+classes. PCA and UMAP are the same as for classification. Classification payloads are unchanged.
 """
 
 from __future__ import annotations
@@ -25,6 +30,7 @@ from sklearn.decomposition import PCA
 
 from .preflight import labels
 from .preprocess import fitted_preprocessor
+from .regression import regression_rows
 
 # At most this many rows are drawn in the cloud (Iris Xe budget; see SPEC §3).
 DISPLAY_MAX_ROWS = 20_000
@@ -103,6 +109,24 @@ def original_rows(df: pd.DataFrame, idx: np.ndarray) -> dict[str, list]:
     return {str(c): [_json_value(v) for v in sub[c].tolist()] for c in df.columns}
 
 
+def is_regression(state: dict) -> bool:
+    return state.get("task") == "regression"
+
+
+def value_labels(y: np.ndarray) -> list[str]:
+    """Regression targets as text for projection_code (9 significant digits: float32 exact)."""
+    return [f"{float(v):.9g}" for v in y]
+
+
+def target_stats(y: np.ndarray) -> dict:
+    """Min, 2nd percentile, median, 98th percentile and max of the drawn target values."""
+    y = np.asarray(y, dtype=np.float64)
+    if len(y) == 0:
+        return {"min": 0.0, "p2": 0.0, "median": 0.0, "p98": 0.0, "max": 0.0}
+    q = np.quantile(y, [0.0, 0.02, 0.5, 0.98, 1.0])
+    return {k: round(float(v), 6) for k, v in zip(("min", "p2", "median", "p98", "max"), q)}
+
+
 def projection_code(values: np.ndarray, labels_: list[str]) -> str:
     """Short code for one projection: its float32 coordinates and labels. boundary.py returns the
     PCA one, so the UI can refuse a boundary that was computed for a different cloud."""
@@ -133,10 +157,12 @@ def project(state: dict, method: str, dims: int = 3) -> dict:
 
     df, target, seed = state["df"], state["target"], int(state["seed"])
     train_idx, test_idx = (np.asarray(a) for a in state["split"])
-    y_all = labels(df[target])
+    reg = is_regression(state)
+    y_all = df[target].to_numpy(dtype=np.float64) if reg else labels(df[target])
     X_all = df.drop(columns=[target])
 
-    idx = display_rows(y_all, seed)
+    idx = regression_rows(np.arange(len(df)), y_all, seed, DISPLAY_MAX_ROWS) if reg else display_rows(y_all, seed)
+    shown = value_labels(y_all[idx]) if reg else [str(v) for v in y_all[idx]]
     is_train = np.zeros(len(df), dtype=bool)
     is_train[train_idx] = True
     split = ["train" if is_train[i] else "holdout" for i in idx]
@@ -152,7 +178,7 @@ def project(state: dict, method: str, dims: int = 3) -> dict:
         coords = np.zeros((len(idx), 3), dtype=np.float64)
         coords[:, :k] = pca.transform(Xt)
         evr = [float(v) for v in pca.explained_variance_ratio_] + [0.0] * (3 - k)
-        code = projection_code(coords, [str(v) for v in y_all[idx]])
+        code = projection_code(coords, shown)
         state["projection"].update(pca=pca, components=k, idx=idx, coords=coords, code=code)
         values, width, extra = coords, 3, {"explainedVariance": [round(v, 6) for v in evr]}
     else:
@@ -160,12 +186,30 @@ def project(state: dict, method: str, dims: int = 3) -> dict:
             reducer = PCA(n_components=UMAP_MAX_DIMS, random_state=seed).fit(Xt_train)
             Xt = reducer.transform(Xt)
         values, width, extra = Xt, Xt.shape[1], {}
-        code = projection_code(Xt, [str(v) for v in y_all[idx]])
+        code = projection_code(Xt, shown)
 
-    classes = sorted(set(y_all[idx].tolist()))
     # Row ids count data rows of the CSV Python received, from 1 (the header is not counted).
     source = state.get("source_rows")
     row_ids = (np.asarray(source)[idx] + 1) if source is not None else (idx + 1)
+    if reg:
+        return {
+            "task": "regression",
+            "method": method,
+            "n": int(len(idx)),
+            "totalRows": int(len(df)),
+            "sampled": bool(len(idx) < len(df)),
+            "dims": int(width),
+            "values": np.ascontiguousarray(values, dtype=np.float32),
+            "projectionCode": code,
+            **extra,
+            "target": np.ascontiguousarray(y_all[idx], dtype=np.float32),
+            "targetName": str(target),
+            "targetStats": target_stats(y_all[idx]),
+            "split": split,
+            "rowIds": [int(r) for r in row_ids],
+            "rows": original_rows(df, idx),
+        }
+    classes = sorted(set(y_all[idx].tolist()))
     return {
         "method": method,
         "n": int(len(idx)),

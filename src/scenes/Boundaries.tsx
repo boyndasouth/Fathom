@@ -5,6 +5,10 @@
 // Rendering budget (Iris Xe): one InstancedMesh of cubes that draws only the cells in use (boundary
 // cells in "Boundary" mode, every cell of a 20³ grid in "Regions" mode), and one InstancedMesh of
 // halos. Frames are drawn on demand; a model switch calls invalidate() only while it blends.
+//
+// M10b, regression: the same cells draw a prediction surface ("Bands": cells where the predicted band
+// changes; "Regions": every cell coloured by its predicted value), built by boundary.ts regCellGrid, and
+// the halos mark the largest errors instead of wrong rows.
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
@@ -16,12 +20,13 @@ import {
   cellLayout,
   easeInOutCubic,
   lowAgreementNote,
+  regAgreementNote,
   TRANSITION_MS,
   UMAP_NOTE,
   type BoundaryMode,
+  type CellGrid,
   type CellLayout,
 } from "../data/boundary";
-import type { BoundaryPayload } from "../worker/protocol";
 import { gridFor, type BoundaryControlsState } from "./useBoundaries";
 import Explainer from "../ui/Explainer";
 
@@ -78,7 +83,7 @@ class CellBlender {
   }
 
   /** Start blending to a new boundary (or mode) from what is on screen now. */
-  retarget(mesh: THREE.InstancedMesh, payload: BoundaryPayload, mode: BoundaryMode, colors: readonly string[], layout: CellLayout): void {
+  retarget(mesh: THREE.InstancedMesh, payload: CellGrid, mode: BoundaryMode, colors: readonly string[], layout: CellLayout): void {
     const n = this.total;
     const toAlpha = cellAlphas(payload, mode);
     const palette = colors.map((hex) => new THREE.Color(hex)); // linear; the shader converts for output
@@ -161,7 +166,7 @@ class CellBlender {
  * once; a new payload or mode blends colour and alpha over TRANSITION_MS from what is on screen.
  */
 export function BoundaryCells({ payload, mode, classColors, center, scale }: {
-  payload: BoundaryPayload;
+  payload: CellGrid;
   mode: BoundaryMode;
   /** Colour of each payload class (same palette as the cloud). */
   classColors: string[];
@@ -255,32 +260,38 @@ function SlowProgress({ label }: { label: string }) {
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 
-export function BoundaryControls({ b, unavailable, wrongCount, points }: {
+export function BoundaryControls({ b, unavailable, wrongCount, points, regression = false }: {
   b: BoundaryControlsState;
   /** null in the 3D PCA view; "umap" in the UMAP view; otherwise why boundaries can't be drawn. */
   unavailable: string | null;
   wrongCount: number;
   points: number;
+  /** M10b: a number target, so a prediction surface instead of decision boundaries. */
+  regression?: boolean;
 }) {
+  const what = regression ? "Prediction surface" : "Decision boundaries";
   if (unavailable !== null) {
     return (
       <div className="boundary-controls">
         <p className="hint">
-          <strong>Decision boundaries:</strong>{" "}
-          {unavailable === "umap" ? `${UMAP_NOTE}. Switch to the PCA view to see them.` : unavailable}
+          <strong>{what}:</strong>{" "}
+          {unavailable === "umap"
+            ? `${regression ? "The prediction surface needs the PCA view; UMAP can't be reversed" : UMAP_NOTE}. Switch to the PCA view to see ${regression ? "it" : "them"}.`
+            : unavailable}
         </p>
       </div>
     );
   }
   const disabled = b.blocked !== null;
   const g = gridFor(b.mode, b.fine);
+  const active = b.active;
   return (
     <div className="boundary-controls">
       <Explainer scene="boundaries" />
       <div className="boundary-row">
         <label>
-          <input type="checkbox" checked={b.on && !disabled} disabled={disabled} onChange={(e) => b.setOn(e.target.checked)} /> Show decision
-          boundaries
+          <input type="checkbox" checked={b.on && !disabled} disabled={disabled} onChange={(e) => b.setOn(e.target.checked)} />{" "}
+          {regression ? "Show the prediction surface" : "Show decision boundaries"}
         </label>
         <label>
           Model{" "}
@@ -295,7 +306,7 @@ export function BoundaryControls({ b, unavailable, wrongCount, points }: {
         <span className="view-toggle" role="radiogroup" aria-label="Boundary style">
           {(
             [
-              ["boundary", "Boundary"],
+              ["boundary", regression ? "Bands" : "Boundary"],
               ["regions", "Regions"],
             ] as const
           ).map(([m, label]) => (
@@ -317,27 +328,33 @@ export function BoundaryControls({ b, unavailable, wrongCount, points }: {
           Finer grid (32 × 32 × 32)
         </label>
         <label>
-          <input type="checkbox" checked={b.onlyMistakes} disabled={disabled || !b.active} onChange={(e) => b.setOnlyMistakes(e.target.checked)} /> Show only
-          mistakes
+          <input type="checkbox" checked={b.onlyMistakes} disabled={disabled || !active} onChange={(e) => b.setOnlyMistakes(e.target.checked)} />{" "}
+          {regression ? "Show only the largest errors" : "Show only mistakes"}
         </label>
       </div>
       {b.blocked && <p className="hint">{b.blocked}</p>}
       <p className="hint boundary-note">
         <strong>{APPROX_NOTE}.</strong>{" "}
-        {b.active ? (
-          <strong>{agreementNote(b.active.agreement)}.</strong>
+        {active ? (
+          <strong>{active.task === "regression" ? regAgreementNote(active.agreement, active.meanAbsDiff) : agreementNote(active.agreement)}.</strong>
         ) : (
           "Fathom asks the model about points on a grid in this view, then maps them back to your columns."
         )}
       </p>
-      {b.active && lowAgreementNote(b.active.agreement) && <p className="hint low-agreement">{lowAgreementNote(b.active.agreement)}</p>}
-      {b.active && (
+      {active && lowAgreementNote(active.agreement) && <p className="hint low-agreement">{lowAgreementNote(active.agreement)}</p>}
+      {active && (
         <p className="hint">
-          {b.mode === "boundary"
-            ? "Coloured cubes mark where the model switches from one class to another; stronger colour means the model is surer."
-            : "Each faint cube is coloured by the class the model would predict there."}{" "}
-          Glowing dots are rows it gets wrong: {fmt(wrongCount)} of {fmt(points)} shown rows. The grid has {fmt(g ** 3)} cells; it took{" "}
-          {(b.active.ms / 1000).toFixed(1)} s.
+          {active.task === "regression"
+            ? b.mode === "boundary"
+              ? "The model's predictions are cut into 6 bands at the training rows' sixths (each band holds a sixth of the training rows). Coloured cubes mark where the prediction moves from one band to the next, in the colour of the band's middle value."
+              : "Each faint cube is coloured by the value the model would predict there, on the same colour scale as the dots."
+            : b.mode === "boundary"
+              ? "Coloured cubes mark where the model switches from one class to another; stronger colour means the model is surer."
+              : "Each faint cube is coloured by the class the model would predict there."}{" "}
+          {active.task === "regression"
+            ? `Glowing dots are the shown rows with the largest errors (the worst 10%, using the whole row): ${fmt(wrongCount)} of ${fmt(points)}.`
+            : `Glowing dots are rows it gets wrong: ${fmt(wrongCount)} of ${fmt(points)} shown rows.`}{" "}
+          The grid has {fmt(g ** 3)} cells; it took {(active.ms / 1000).toFixed(1)} s.
         </p>
       )}
       {b.loading && (

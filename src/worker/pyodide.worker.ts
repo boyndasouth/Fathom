@@ -2,7 +2,7 @@
 // Pyodide filesystem, and answers `loadCsv`, `preflight`, `search`, `project`, `boundary`,
 // `predictRow` and `exportOnnx` (M7a: Python builds the bundle; the ONNX parity check runs here, in
 // onnxruntime-web, the same engine the test-a-row form uses).
-import { compareParity, type OnnxInput, type OnnxOutputs, type ParityResult } from "../data/onnxFeeds";
+import { compareParity, compareRegParity, type OnnxInput, type OnnxOutputs, type ParityResult, type RegParityResult } from "../data/onnxFeeds";
 import { loadOnnx } from "../data/onnxRun";
 import { shortPythonError, type CellValue, type Evt, type ExportFile, type ExportOnnx, type ExportPayload, type JobId, type Req } from "./protocol";
 import { EXPORTER_PYPI_FALLBACK, PYODIDE_BASE, PYODIDE_FILES_JSON } from "./pyodideVersion";
@@ -106,15 +106,22 @@ function readTuple(res: PyProxyLike, buffers: number): { json: Record<string, un
  * Run a Python call that returns (json, bytes...), turn the bytes into typed arrays, and post the
  * payload with those arrays transferred (not copied, not sent as nested lists).
  */
-async function runArrayJob(
-  id: JobId,
-  call: (api: PyModule) => unknown,
-  arrays: readonly (readonly [string, (b: ArrayBuffer) => ArrayBufferView])[],
-): Promise<void> {
+type ArraySpec = readonly (readonly [string, (b: ArrayBuffer) => ArrayBufferView])[];
+
+/** `arrays` per task: M10b regression payloads carry different arrays (the JSON's `task` says which). */
+async function runArrayJob(id: JobId, call: (api: PyModule) => unknown, byTask: { classification: ArraySpec; regression: ArraySpec }): Promise<void> {
   try {
     if (initPromise) await initPromise;
     if (!pyodide || !api) throw new Error("Python isn't ready yet. Wait for it to finish loading.");
-    const { json, bufs } = readTuple(call(api) as PyProxyLike, arrays.length);
+    const res = call(api) as PyProxyLike;
+    let arrays: ArraySpec;
+    try {
+      arrays = (JSON.parse(String(res.get(0))) as { task?: string }).task === "regression" ? byTask.regression : byTask.classification;
+    } catch (err) {
+      res.destroy();
+      throw err;
+    }
+    const { json, bufs } = readTuple(res, arrays.length);
     const payload: Record<string, unknown> = { ...json };
     arrays.forEach(([key, make], i) => (payload[key] = make(bufs[i])));
     const evt: Evt = { type: "result", id, payload };
@@ -157,9 +164,18 @@ function ensureExporter(py: PyodideInterface): Promise<void> {
 interface ExportCandidate {
   ok: boolean;
   reason?: string;
+  /** M10b: "regression" when the parity data is predicted values (`values`, `tolerance`). */
+  task?: "regression";
   inputs?: OnnxInput[];
   outputs?: OnnxOutputs;
-  parity?: { rows: Record<string, CellValue>[]; labels: string[]; proba: number[][]; roundsBefore?: string };
+  parity?: {
+    rows: Record<string, CellValue>[];
+    labels?: string[];
+    proba?: number[][];
+    values?: number[];
+    tolerance?: number;
+    roundsBefore?: string;
+  };
 }
 
 /**
@@ -174,7 +190,7 @@ async function exportJob(id: JobId, modelId: string): Promise<void> {
     if (!pyodide || !api) throw new Error("Python isn't ready yet. Wait for it to finish loading.");
     const py = pyodide;
     const a = api;
-    let status: ParityResult | { ok: false; reason: string };
+    let status: ParityResult | RegParityResult | { ok: false; reason: string };
     progress(id, "Preparing the exporter (first time only)", 5);
     let installed = true;
     try {
@@ -199,7 +215,11 @@ async function exportJob(id: JobId, modelId: string): Promise<void> {
           const model = await loadOnnx(new Uint8Array(bufs[0]), cand.inputs, cand.outputs);
           const answer = await model.run(cand.parity.rows);
           await model.release();
-          status = compareParity(cand.parity, answer.labels, answer.proba);
+          const p = cand.parity;
+          status =
+            cand.task === "regression"
+              ? compareRegParity({ values: p.values ?? [], tolerance: p.tolerance ?? 0, roundsBefore: p.roundsBefore }, answer.values)
+              : compareParity({ labels: p.labels ?? [], proba: p.proba ?? [], roundsBefore: p.roundsBefore }, answer.labels, answer.proba);
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           status = { ok: false, reason: `onnxruntime-web couldn't run the ONNX file (${msg.slice(0, 200)}).` };
@@ -231,13 +251,18 @@ async function exportJob(id: JobId, modelId: string): Promise<void> {
   }
 }
 
-const PROJECT_ARRAYS = [["values", (b: ArrayBuffer) => new Float32Array(b)]] as const;
-const BOUNDARY_ARRAYS = [
-  ["cellClass", (b: ArrayBuffer) => new Uint8Array(b)],
-  ["cellConfidence", (b: ArrayBuffer) => new Float32Array(b)],
-  ["pointPred", (b: ArrayBuffer) => new Uint8Array(b)],
-  ["pointCorrect", (b: ArrayBuffer) => new Uint8Array(b)],
-] as const;
+const f32 = (b: ArrayBuffer) => new Float32Array(b);
+const u8 = (b: ArrayBuffer) => new Uint8Array(b);
+const PROJECT_ARRAYS = {
+  classification: [["values", f32]],
+  // M10b: the drawn rows' target values come as a second float32 array.
+  regression: [["values", f32], ["target", f32]],
+} as const;
+const BOUNDARY_ARRAYS = {
+  classification: [["cellClass", u8], ["cellConfidence", f32], ["pointPred", u8], ["pointCorrect", u8]],
+  // M10b: predicted value per cell, and per displayed point its prediction and error.
+  regression: [["cellValue", f32], ["pointPred", f32], ["pointError", f32]],
+} as const;
 
 /** Run one Python call that returns a JSON string, and post `result` or a short `error`. */
 async function runJob(id: JobId, call: (api: PyModule) => unknown): Promise<void> {
@@ -265,7 +290,7 @@ self.onmessage = (e: MessageEvent<Req>) => {
       }
       return;
     case "loadCsv":
-      void runJob(req.id, (a) => a.load_csv(req.csvText, req.targetColumn, req.seed));
+      void runJob(req.id, (a) => a.load_csv(req.csvText, req.targetColumn, req.seed, req.task ?? "classification"));
       return;
     case "preflight":
       void runJob(req.id, (a) => a.preflight((stage: string, pct: number) => progress(req.id, stage, pct)));

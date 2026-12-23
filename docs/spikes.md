@@ -355,3 +355,36 @@ About 2 s faster at the median, with a much narrower spread. This connection was
 | the same data, tab-separated | not run | same as the comma file |
 
 **Still not handled:** numbers with decimal commas (`1,5` in a semicolon file) stay text in both engines.
+
+## M10b: regression ONNX and cross-platform pickles (seed 42)
+
+**ONNX regression parity.** Rule: every prediction within 1e-4 × the training target's standard deviation, on up to 200 holdout rows; no tie rule. Desktop `.venv` (scikit-learn 1.8.0, skl2onnx 1.21.0, onnxruntime 1.32.0) and the app (onnxruntime-web 1.31.1, headless Edge) agree on which models ship.
+
+| Model | diabetes (89 rows, limit 7.8e-3) | 50k file (200 rows, limit 1.4e-2) | greenhouse sample (200 rows, limit 1.4e-4) |
+|---|---|---|---|
+| Ridge | 2.8e-14 desktop, 0 in browser | 4.3e-5 | 5.1e-7 |
+| Decision tree | 6.1e-6 | 8.8e-6 | 2.3e-7 |
+| Gradient boosting | **no ONNX**: off by up to 3.8 | **no ONNX**: off by up to 4.3 | **no ONNX**: off by up to 0.44 |
+| Random forest | 1.8e-5 (0.75 MB) | 2.4e-5 (9.0 MB) | 6.6e-7 (3.8 MB) |
+| Nearest neighbours | 0 | 5.7e-14 | 2.7e-15 desktop, 1.8e-15 browser |
+| Baseline | 0 | 1.8e-8 | 2.0e-7 |
+| Tuned model | forest_tuned 2.2e-5 | forest_tuned 3.5e-5 | forest_tuned 5.1e-7 desktop; tree_tuned 2.3e-7 browser |
+
+Two converter fixes were needed:
+- **Tree regressors:** skl2onnx kept float64 into `TreeEnsembleRegressor`, and both onnxruntimes refuse its float64 output. Fix: a `CastTransformer(float32)` before the trees in the ONNX mirror. scikit-learn's trees compare float32 features anyway.
+- **kNN regressor with any category or date column:** the preprocessing then hands float32 to the kNN, skl2onnx casts the neighbours' targets to float32 before `ReduceMean`, but it still declares a float64 output, so the session fails ("Type (tensor(double)) of output arg (variable) of node (Re_ReduceMean)…"). Numbers-only data (diabetes) was not affected. Fix: `_match_output_cast` makes that one Cast float64. Test: `test_knn_onnx_runs_with_a_category_column`.
+
+Gradient boosting fails for the same reason as in M7a: the converter rounds the inputs to float32 before the trees, which moves a sum of many trees by far more than the tolerance. The app says so with the real number and ships the Python scorer.
+
+**Not regression, already on `main`:** on the breast cancer sample (numbers only), the classification decision tree and gradient boosting get no ONNX ("Type (tensor(double)) of output arg (probabilities) of node (TreeEnsembleClassifier)"). `main`'s `export.py` gives the same failure on desktop. It was left alone because classification must not change in M10b. The likely fix is the same float32 cast. The bundle falls back to the Python scorer.
+
+**Cross-platform pickles.** Bundles made in the browser (Pyodide 314.0.8, scikit-learn 1.8.0), unzipped and checked on Windows with `.venv` (scikit-learn 1.8.0) using `python score.py --check <csv>`:
+
+| Dataset | Models | Result |
+|---|---|---|
+| greenhouse sample | Ridge, tree, gradient boosting, forest, kNN, baseline, tree_tuned | 7 of 7 "OK: this folder works on this computer" |
+| diabetes | Ridge, tree, gradient boosting, forest, baseline | 5 of 5 OK |
+| 50k file | Ridge, tree, gradient boosting, forest, baseline | 5 of 5 OK |
+| penguins, breast cancer (classification) | the default 5 each | 10 of 10 OK |
+
+Desktop-made bundles (same machine) pass for every family, plus forest_tuned, on all three regression files.

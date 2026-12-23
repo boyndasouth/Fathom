@@ -18,15 +18,26 @@ export interface OnnxInput {
   missing?: string;
 }
 
-export interface OnnxOutputs {
+export interface ClassOutputs {
   label: string;
   probabilities: string;
   classes: string[];
 }
 
-/** onnx_inputs.json, as written by export.py `onnx_inputs_doc`. */
+/** M10b, regression: one output, a 32-bit predicted value per row. */
+export interface RegOutputs {
+  prediction: string;
+  predictionType?: string;
+}
+
+export type OnnxOutputs = ClassOutputs | RegOutputs;
+
+export const isRegOutputs = (o: OnnxOutputs): o is RegOutputs => "prediction" in o;
+
+/** onnx_inputs.json, as written by export.py `onnx_inputs_doc`. Regression docs also carry `task`. */
 export interface OnnxInputsDoc {
   about?: string;
+  task?: "regression";
   inputs: OnnxInput[];
   outputs: OnnxOutputs;
   opset: number;
@@ -46,7 +57,9 @@ export function isOnnxInputsDoc(x: unknown): x is OnnxInputsDoc {
     (i.kind === "number" || i.kind === "category" || (i.kind === "date_part" && (i.part === "year" || i.part === "month" || i.part === "weekday"))) &&
     (i.type === (i.kind === "category" ? "string" : "float64"));
   const o = x.outputs;
-  return x.inputs.length > 0 && x.inputs.every(okInput) && isStr(o.label) && isStr(o.probabilities) && Array.isArray(o.classes) && o.classes.every(isStr);
+  if (!(x.inputs.length > 0 && x.inputs.every(okInput))) return false;
+  if (x.task === "regression") return isStr(o.prediction);
+  return x.task === undefined && isStr(o.label) && isStr(o.probabilities) && Array.isArray(o.classes) && o.classes.every(isStr);
 }
 
 const ISO = /^\s*(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/;
@@ -167,5 +180,33 @@ export function compareParity(
   if (wrongRows > 0) {
     return { ...base, ok: false, reason: `Its predicted class differed from Python's on ${wrongRows} of ${n} held-out rows.` };
   }
+  return { ...base, ok: true };
+}
+
+/** M10b: the regression parity result (no tie rule). */
+export interface RegParityResult {
+  ok: boolean;
+  parityRows: number;
+  maxAbsDiff: number | null;
+  tolerance: number;
+  reason?: string;
+}
+
+/**
+ * Same rules as export.py `parity_result_regression`: every predicted value within `tolerance`
+ * (1e-4 × the training target's standard deviation).
+ */
+export function compareRegParity(
+  expected: { values: readonly number[]; tolerance: number; roundsBefore?: string },
+  got: ArrayLike<number>,
+): RegParityResult {
+  const n = expected.values.length;
+  const tol = expected.tolerance;
+  if (got.length !== n) return { ok: false, parityRows: n, maxAbsDiff: null, tolerance: tol, reason: "The ONNX file gave a different number of answers than Python." };
+  let diff = 0;
+  for (let i = 0; i < n; i++) diff = Math.max(diff, Math.abs(got[i] - expected.values[i]));
+  if (Number.isNaN(diff) || Array.from(got).some(Number.isNaN)) diff = Infinity;
+  const base = { parityRows: n, maxAbsDiff: diff, tolerance: tol };
+  if (!(diff <= tol)) return { ...base, ok: false, reason: roundingReason(diff, expected.roundsBefore ?? "the model") };
   return { ...base, ok: true };
 }

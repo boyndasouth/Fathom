@@ -1,12 +1,17 @@
 // M7a: "Export and test a row". Download any trained model as a ZIP (always a Python scorer; ONNX when
 // it passes the parity check), and predict a hand-entered row, labelled with the engine that made the
 // prediction. The row also appears as a star in the 3D cloud.
+// M10b: regression models export the same way (ONNX only when every prediction is within the tolerance), and
+// test-a-row shows the predicted number, where it falls among the training rows, and the engine.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { afterExport } from "../offline/offline";
 import { query, FULL_TABLE, SAMPLE_TABLE } from "../data/duckdb";
 import { devParity } from "../data/devFlags";
 import { bundleFolder, formatBytes, onnxFromBundle, onnxStatusLine, zipBundle, zipManifest } from "../data/exportBundle";
 import { loadOnnx, ORT_VERSION, type OnnxModel } from "../data/onnxRun";
+import { isRegOutputs } from "../data/onnxFeeds";
+import { percentileText } from "../data/errors";
+import { fmtAmount } from "../data/leaderboard";
 import {
   applyStats,
   buildMediansSql,
@@ -21,7 +26,7 @@ import {
 } from "../data/testRow";
 import { pythonBusy, useStore } from "../state/store";
 import { newJobId, runJob } from "../worker/client";
-import { isExportPayload, isPredictRowPayload, type ExportPayload, type ModelResult } from "../worker/protocol";
+import { isAnyPredictRowPayload, isExportPayload, taskOf, type AnyModelResult, type ExportPayload } from "../worker/protocol";
 
 type JobState = { kind: "idle" } | { kind: "running"; stage: string; pct: number } | { kind: "error"; message: string };
 
@@ -45,6 +50,9 @@ interface Prediction {
   modelLabel: string;
   predicted: string;
   proba: Record<string, number> | null;
+  /** M10b, regression: the predicted number and the share of training rows below it (0–100). */
+  value?: number;
+  percentile?: number;
   engine: "onnx" | "python";
   engineNote: string;
   ms: number;
@@ -81,7 +89,7 @@ function useFormFields(): FormState {
   return state;
 }
 
-function TestRow({ model, bundle }: { model: ModelResult; bundle: ExportPayload | null }) {
+function TestRow({ model, bundle }: { model: AnyModelResult; bundle: ExportPayload | null }) {
   const form = useFormFields();
   const pf = useStore((s) => s.preflight);
   const target = useStore((s) => s.targetColumn) ?? "";
@@ -124,6 +132,7 @@ function TestRow({ model, bundle }: { model: ModelResult; bundle: ExportPayload 
       const pyPromise = runJob({ type: "predictRow", id: newJobId("testrow"), modelId: model.modelId, row });
       let predicted: string;
       let proba: Record<string, number> | null;
+      let value: number | undefined;
       let engine: Prediction["engine"];
       if (onnx && bundle) {
         if (onnxCache.current?.bundle !== bundle) {
@@ -131,10 +140,18 @@ function TestRow({ model, bundle }: { model: ModelResult; bundle: ExportPayload 
           onnxCache.current = { bundle, model: await loadOnnx(onnx.bytes, onnx.doc.inputs, onnx.doc.outputs) };
         }
         const ans = await onnxCache.current.model.run([row]);
-        predicted = ans.labels[0];
-        const k = onnx.doc.outputs.classes.length;
-        proba = Object.fromEntries(onnx.doc.outputs.classes.map((c, j) => [c, ans.proba[j]]));
-        if (ans.proba.length !== k) throw new Error("The ONNX file returned the wrong number of probabilities.");
+        const outputs = onnx.doc.outputs;
+        if (isRegOutputs(outputs)) {
+          if (ans.values.length !== 1) throw new Error("The ONNX file returned the wrong number of predictions.");
+          value = ans.values[0];
+          predicted = fmtAmount(value);
+          proba = null;
+        } else {
+          predicted = ans.labels[0];
+          const k = outputs.classes.length;
+          proba = Object.fromEntries(outputs.classes.map((c, j) => [c, ans.proba[j]]));
+          if (ans.proba.length !== k) throw new Error("The ONNX file returned the wrong number of probabilities.");
+        }
         engine = "onnx";
       } else {
         predicted = "";
@@ -142,29 +159,45 @@ function TestRow({ model, bundle }: { model: ModelResult; bundle: ExportPayload 
         engine = "python";
       }
       const py = await pyPromise;
-      if (!isPredictRowPayload(py)) throw new Error("Python sent back an unexpected answer.");
-      if (engine === "python") {
-        predicted = py.predicted;
-        proba = py.proba ?? null;
-      }
+      if (!isAnyPredictRowPayload(py) || taskOf(py) !== taskOf(model)) throw new Error("Python sent back an unexpected answer.");
       let parity: Prediction["parity"];
-      if (engine === "onnx") {
-        const pyProba = py.proba ?? {};
-        const diffs = Object.entries(proba ?? {}).map(([c, p]) => Math.abs(p - (pyProba[c] ?? NaN)));
-        const maxDiff = diffs.length ? Math.max(...diffs) : null;
-        parity = { python: py.predicted, same: py.predicted === predicted && maxDiff !== null && maxDiff <= 1e-4, maxDiff };
+      let percentile: number | undefined;
+      if (py.task === "regression") {
+        percentile = py.percentile;
+        if (engine === "python") {
+          value = py.predicted;
+          predicted = fmtAmount(value);
+        } else {
+          // Same tolerance as the export's parity check (1e-4 × the target's spread).
+          const tol = bundle && bundle.onnx.ok && "tolerance" in bundle.onnx ? bundle.onnx.tolerance : 0;
+          const maxDiff = Math.abs((value ?? NaN) - py.predicted);
+          parity = { python: fmtAmount(py.predicted), same: maxDiff <= tol, maxDiff: Number.isFinite(maxDiff) ? maxDiff : null };
+        }
+      } else {
+        if (engine === "python") {
+          predicted = py.predicted;
+          proba = py.proba ?? null;
+        }
+        if (engine === "onnx") {
+          const pyProba = py.proba ?? {};
+          const diffs = Object.entries(proba ?? {}).map(([c, p]) => Math.abs(p - (pyProba[c] ?? NaN)));
+          const maxDiff = diffs.length ? Math.max(...diffs) : null;
+          parity = { python: py.predicted, same: py.predicted === predicted && maxDiff !== null && maxDiff <= 1e-4, maxDiff };
+        }
       }
       setResult({
         modelId: model.modelId,
         modelLabel: model.label,
         predicted,
         proba,
+        value,
+        percentile,
         engine,
         engineNote: engineLine,
         ms: performance.now() - t0,
         parity,
       });
-      useStore.getState().setTestRow({ rowPca: py.rowPca, predicted, modelLabel: model.label, engine });
+      useStore.getState().setTestRow({ rowPca: py.rowPca, predicted, value, modelLabel: model.label, engine });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -233,9 +266,19 @@ function TestRow({ model, bundle }: { model: ModelResult; bundle: ExportPayload 
       )}
       {result && (
         <div className="test-result" role="status">
-          <p>
-            <strong>{result.modelLabel}</strong> predicts <strong className="test-pred">{result.predicted}</strong> for this row.
-          </p>
+          {result.value !== undefined ? (
+            <>
+              <p>
+                Predicted {target}: <strong className="test-pred">{result.predicted}</strong>{" "}
+                <span className="hint">({result.modelLabel})</span>
+              </p>
+              {result.percentile !== undefined && <p className="hint">{percentileText(result.percentile)}.</p>}
+            </>
+          ) : (
+            <p>
+              <strong>{result.modelLabel}</strong> predicts <strong className="test-pred">{result.predicted}</strong> for this row.
+            </p>
+          )}
           <p className={result.engine === "onnx" ? "engine engine-onnx" : "engine"}>{result.engineNote}</p>
           {result.proba && (
             <table className="columns test-proba">
@@ -258,12 +301,13 @@ function TestRow({ model, bundle }: { model: ModelResult; bundle: ExportPayload 
             </table>
           )}
           <p className="hint">
-            Your row is the ★ star in the 3D view (“Explore your data”, PCA view), in the colour of its predicted class. Its
-            place there is a squeezed 3D picture of all its columns, like every other dot.
+            Your row is the ★ star in the 3D view (“Explore your data”, PCA view), in the colour of its predicted{" "}
+            {result.value !== undefined ? "value on the colour scale" : "class"}. Its place there is a squeezed 3D picture of all its columns, like
+            every other dot.
           </p>
           {showParity && result.parity && (
             <p className={result.parity.same ? "notice-ok" : "error"}>
-              Dev parity check: ONNX says {result.predicted}, Python says {result.parity.python}; largest probability difference{" "}
+              Dev parity check: ONNX says {result.predicted}, Python says {result.parity.python}; {result.value !== undefined ? "difference" : "largest probability difference"}{" "}
               {result.parity.maxDiff === null ? "n/a" : result.parity.maxDiff.toExponential(1)}. {result.parity.same ? "Match." : "MISMATCH."}
             </p>
           )}
@@ -276,12 +320,12 @@ function TestRow({ model, bundle }: { model: ModelResult; bundle: ExportPayload 
 
 // ---------------------------------------------------------------- export
 
-function Exporter({ models }: { models: ModelResult[] }) {
+function Exporter({ models }: { models: AnyModelResult[] }) {
   const busy = useStore(pythonBusy);
   const worker = useStore((s) => s.workerStatus);
   const [modelId, setModelId] = useState(models[0].modelId);
   // Each bundle remembers the leaderboard entry it was made from: a new tune replaces "<family>_tuned".
-  const [bundles, setBundles] = useState<Record<string, { payload: ExportPayload; made: ModelResult }>>({});
+  const [bundles, setBundles] = useState<Record<string, { payload: ExportPayload; made: AnyModelResult }>>({});
   const [job, setJob] = useState<JobState>({ kind: "idle" });
   const [showFiles, setShowFiles] = useState(false);
   const alive = useRef(true);
@@ -380,7 +424,7 @@ function Exporter({ models }: { models: ModelResult[] }) {
 export default function ExportPanel() {
   const search = useStore((s) => s.search);
   if (search.kind !== "done") return null;
-  const models = search.payload.results.filter((r) => r.status === "done");
+  const models = (search.payload.results as AnyModelResult[]).filter((r) => r.status === "done");
   if (models.length === 0) return null;
   return (
     <section className="export-panel">

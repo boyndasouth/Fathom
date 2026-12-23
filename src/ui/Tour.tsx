@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useStore } from "../state/store";
 import { prefersReducedMotion, useTour } from "./tourState";
 import { blockedText, TOUR_STEPS, type TourProgress } from "./tourSteps";
+import { activeTask, tourStepsFor } from "../data/task";
 
 function cloudOpen(): boolean {
   return typeof document !== "undefined" && document.querySelector(".cloud-stage canvas") !== null;
@@ -35,6 +36,9 @@ export default function Tour() {
   const hasFile = useStore((s) => s.file !== null);
   const checked = useStore((s) => s.preflight.kind === "done");
   const trained = useStore((s) => s.search.kind === "done");
+  // M10b: a regression target gets every step, in regression wording.
+  const task = useStore(activeTask);
+  const steps = tourStepsFor(TOUR_STEPS, task);
   // The 3D view lives in its own component; look for it while the tour is open.
   const [cloud, setCloud] = useState(false);
   useEffect(() => {
@@ -43,7 +47,7 @@ export default function Tour() {
     return () => clearInterval(t);
   }, [open]);
 
-  const step = TOUR_STEPS[index];
+  const step = steps[Math.min(index, steps.length - 1)];
   const progress: TourProgress = { data: hasFile, checks: checked, models: trained, cloud: cloud && trained };
   const blocked = blockedText(step, progress);
   const target = blocked ? null : step.panel;
@@ -76,11 +80,11 @@ export default function Tour() {
   }, [open, close]);
 
   if (!open) return null;
-  const last = index === TOUR_STEPS.length - 1;
+  const last = index >= steps.length - 1;
   return (
     <aside className="tour-card" role="dialog" aria-modal="false" aria-labelledby="tour-title">
       <p className="tour-count">
-        Step {index + 1} of {TOUR_STEPS.length}
+        Step {Math.min(index, steps.length - 1) + 1} of {steps.length}
       </p>
       <h3 id="tour-title">{step.title}</h3>
       <p>{step.body}</p>

@@ -20,7 +20,7 @@ Fathom is an offline, browser-based AutoML tool for **tabular data** that explai
 
 ### In scope (v1)
 - Input: CSV, or ZIP containing one CSV, dropped in the browser. Size guard with one-click subsampling.
-- Tasks: **classification** (binary and multiclass). **Regression is a stretch** (see Cut list).
+- Tasks: **classification** (binary and multiclass). **Regression is a stretch**, planned as M10.
 - Auto-preprocessing: missing-value imputation, categorical encoding, date feature extraction, with a per-column report.
 - Pre-flight checks: target leakage, duplicate rows, ID-like columns, class imbalance, "too good to be true" scores.
 - Model search with cross-validation across 3–4 families (up to 6–7 if time allows).
@@ -64,10 +64,9 @@ type JobId = string;
 // Requests (main -> worker)
 type Req =
   | { type: "init" }
-  | { type: "loadCsv"; id: JobId; csvText: string; targetColumn: string; seed: number }
+  | { type: "loadCsv"; id: JobId; csvText: string; targetColumn: string; seed: number; task?: "classification" | "regression" } // task: M10
   | { type: "preflight"; id: JobId }
-  | { type: "search"; id: JobId; models: ModelFamily[]; cvFolds: number; budgetSeconds: number;
-      terrain?: { gridSize: number } } // M6b: tune ONE family on a 4–6 grid; partials have kind "terrainStart" | "trial"
+  | { type: "search"; id: JobId; models: ModelFamily[]; cvFolds: number; budgetSeconds: number; terrain?: { gridSize: number } } // terrain: M6b, one family
   | { type: "project"; id: JobId; method: "pca" | "umap"; dims: 3 }
   | { type: "boundary"; id: JobId; modelId: string; gridSize: number }
   | { type: "predictRow"; id: JobId; modelId: string; row: Record<string, unknown> }
@@ -103,43 +102,36 @@ fathom/
       search.py
       project.py
       boundary.py
-      explain.py        # error explorer: explain_row, error_summary (M6a)
-      terrain.py        # hyperparameter terrain: TERRAINS, run_terrain (M6b)
       export.py
+      regression.py     # M10: target-bin split and folds, R²/RMSE/MAE, largest errors
       worker_api.py     # keeps data, target, seed, holdout split, preprocessor, fitted models between calls
     tests/              # pytest, runnable on desktop Python
   src/
     worker/
       pyodide.worker.ts
-      umap.worker.ts    # UMAP-js layout for the display-only view (M4)
       protocol.ts       # also holds payload types (LoadCsvResult, PreflightPayload, SearchPayload, ...)
       client.ts         # owns the worker, watchdog/stall handling
+      umap.worker.ts    # UMAP-js layout (seeded)
     data/
       duckdb.ts
       profile.ts
-      cloud.ts          # pure helpers for the data cloud (normalise, palette, picking)
-      boundary.ts       # pure helpers for boundaries (boundary cells, easing, layout) (M5)
-      errors.ts         # pure helpers for the error explorer (mistakes list, neighbour positions) (M6a)
-      terrain.ts        # pure helpers for the terrain (finished quads, height rescale, colours) (M6b)
-      tune.ts           # runs a tune (M6b)
+      cloud.ts          # cloud helpers, incl. rowForInstance
+      boundary.ts       # pure boundary helpers
     state/
       store.ts
     scenes/
       DataCloud.tsx
       Boundaries.tsx
-      useBoundaries.ts  # boundary state and requests for Boundaries.tsx (M5)
-      Terrain.tsx       # hyperparameter terrain (M6b)
-      ErrorExplorer.tsx # 3D links to similar rows (M6a)
-      useErrorExplorer.ts # explorer state and predictRow requests (M6a)
+      useBoundaries.ts  # boundary state
+      Terrain.tsx
+      ErrorExplorer.tsx
       PipelineFlow.tsx  # optional
     ui/
       Dropzone.tsx
       TargetPicker.tsx
       PreflightPanel.tsx
-      ExplorePanel.tsx  # "Explore your data": fetches projections, hosts DataCloud
+      ExplorePanel.tsx  # hosts DataCloud, view toggle, row panel
       Leaderboard.tsx
-      ErrorPanel.tsx    # error explorer panel under the 3D view (M6a)
-      TunePanel.tsx     # "Tune a model": family, budget, terrain, add tuned model (M6b)
       ExportPanel.tsx
       Tour.tsx
     App.tsx
@@ -181,31 +173,45 @@ Each milestone ends with a working, demo-able state. Ask Claude for the prompt f
 
 **Acceptance:** leaderboard fills in live; same CSV and seed give the same ranking twice; UI stays responsive during search.
 
+*As built (M3):* search runs on at most 10k training rows, with a `baseline` (most-frequent) row, ranked by CV macro F1. "Too good to be true" fires when CV F1 ≥ 0.99, or accuracy ≥ 0.99 while the baseline is below 0.90, or a preflight leakage finding plus holdout F1 at least 0.30 above the baseline. (Plain ROC-AUC or accuracy thresholds flagged clean data.) Folds drop to the smallest class count when needed, and the header shows the real number. `svm` and `mlp_tfjs` show as "failed" rows with a note. "Training time" = all folds + final fit. 50k sample on the Iris Xe laptop: about 21–25 s for 4 families.
+
 ### M4: 3D data cloud (Day 3)
-- `project.py` for PCA; UMAP-js on the main thread (or its own worker) for display.
+- `project.py` for PCA; UMAP-js in its own worker for display. For `method: "umap"` the Python worker returns the preprocessed feature matrix, and UMAP-js (seeded) computes the 3D layout in the browser.
 - `DataCloud.tsx`: instanced points colored by class, orbit controls, hover/click shows the row, legend, toggle for PCA vs UMAP labeled clearly.
 - Cap at about 20k points (subsample beyond that, and say so).
 
 **Acceptance:** 10k–20k points render smoothly on Iris Xe; clicking a point shows its row; labels are correct.
 
+*As built (M4):* PCA cloud up to 20k points (59–60 fps on Iris Xe). UMAP is capped at 10k points (20k took 41–44 s) and uses umap-js's step loop, not `fitAsync`, which is slow on Windows timers. Axis labels are page text (drei `<Html>` crashed under React 19). There's a dev-only `?nowebgl=1` 2D fallback and a "cloud check code".
+
 ### M5: Decision boundaries (Day 4)
-- `boundary.py`: evaluate a chosen model on a 3D grid in PCA space, mapping grid points back to feature space with the inverse PCA transform. (Note: this is an approximation; show that in the UI.)
+- `boundary.py`: evaluate a chosen model on a 3D grid in PCA space, mapping grid points back to feature space with the inverse PCA transform. (Note: this is an approximation; show that in the UI.) To make this possible, every final model and the PCA projection share one preprocessor, fitted once on the training split. Cross-validation still refits the preprocessor inside each fold. The UI reports the "agreement" between the 3D picture and the real model on the displayed points.
 - `Boundaries.tsx`: toggleable boundary volume or surface per model; misclassified points glow; switching models animates the change.
 
 **Acceptance:** switching between at least a tree and a logistic regression visibly changes the boundary; misclassified points are highlighted; approximation note is visible.
 
+*As built (M5):* the grid covers the cloud's trimmed box (outer 0.5% per axis ignored) plus 5% padding. Boundaries are off until ticked. Regions mode is fixed at grid 20 (instance budget); Boundary mode allows up to 32. `ProjectPayload` carries a `projectionCode`; the pipeline step is named `est`; per-row predictions are cached per model. Agreement measured at 56–66% (Titanic, 50k sample), so the 3D boundary is a rough guide only. The footer shows the build commit (`WORKERS_CI_COMMIT_SHA` on Cloudflare).
+
 ### M6: Hyperparameter terrain and error explorer (Day 5)
+Split into **M6a: error explorer** (never cut) and **M6b: terrain** (cut list #2). M6a reuses `predictRow` for one row's prediction, neighbours and explanation; an optional reserved key `__rowId` in `row` excludes that row from its own neighbours. Neighbours are found in the full preprocessed feature space, not in PCA, because PCA agreement is only about 60%.
 - `Terrain.tsx`: 3D surface of score over two hyperparameters for one model family; trials appear live as the search runs.
 - `ErrorExplorer.tsx`: click a wrong prediction to see its nearest neighbors and the top contributing features (use a simple, honest method such as permutation importance or per-feature contribution for linear models; label the method).
 
 **Acceptance:** trials appear on the terrain during search; clicking an error shows neighbors and an explanation with the method named.
 
+*As built (M6a):* `explain.py`. Per-row "why" uses the exact linear contribution for logistic regression, and a "replace with a typical value" swap (approximate) for the other families. Permutation importance on at most 2k holdout rows measures the accuracy drop. Neighbours (k=5) come from the training split in preprocessed space. Each done `ModelResult` carries `errors` (holdout confusion matrix plus up to 200 mistakes). The `predictRow` result also has `rowPca`, `rowValues` and `ms`. With `__rowId`, Python starts from the stored row and applies only the changed values. The panel is `src/ui/ErrorPanel.tsx`, shown from `DataCloud.tsx`. The first explanation per model takes 1–3.6 s, later ones under 0.1 s. Nearest-neighbours boundaries take about 22 s on the 50k sample in the browser.
+
+*As built (M6b):* the terrain is `search` with a single family plus `terrain: { gridSize }`. Partials are `kind: "terrainStart"` (axes) and `kind: "trial"`; the final result is `kind: "terrain"`. It shows 6×6 trials on at most 5k rows with 3 folds; on the 50k sample all 36 finish in 14–68 s. "Tune a model" is a section under the leaderboard, and the tuned model is `<family>_tuned`. Finished searches carry a `runId`, and the results show a terrain check code. Known issues, fixed in M7a: tuning CV used the shared, fully fitted preprocessor, and the tuned forest used 30 trees against the default's 50.
+
 ### M7: Export, test-a-row, PWA (Day 6)
+Split into **M7a: export and test-a-row** (cut list #5 covers only the ONNX test-a-row) and **M7b: offline PWA** (cut list #6). M7a: `exportOnnx` returns a bundle of files. `model.onnx` is included only when skl2onnx converts that model and its predictions match Python's; there's always a standalone Python scorer (`model.pkl`, `score.py`, `requirements.txt`, `metadata.json`, `README.md`). M7b: the service worker caches the app plus the Pyodide runtime and wheels (consider serving them from our own static assets to fix uneven jsDelivr loads).
 - `export.py`: ONNX export if SPIKE A passed, otherwise the fallback.
 - `ExportPanel.tsx`: download model; test-a-row form; run inference with onnxruntime-web and light up the new point in the cloud.
 - Service worker caches the app and the Pyodide runtime so it works offline after first load. Installable manifest.
 
 **Acceptance:** export, reload offline, predict a row successfully; install prompt works in Chrome or Edge.
+
+*As built (M7a):* `export.py` and `ExportPanel.tsx`. The bundle always holds `model.pkl`, `score.py` (with `--check`, which re-scores up to 200 stored holdout rows), `requirements.txt`, `metadata.json`, the model card, and `fathom/preprocess.py` (needed to unpickle). kNN is saved without its search tree and rebuilt on load, because the tree is platform-specific; all 7 models load on desktop. ONNX takes dates as year/month/weekday inputs and keeps numbers 64-bit (custom converters for imputer and scaler). It ships only after a parity check in onnxruntime-web 1.31.1 (self-hosted, 14.2 MiB wasm) on up to 200 holdout rows. Gradient boosting with date inputs misses by 0.014, because the converter casts tree inputs to float32, so it ships without ONNX. The star marker shows in the PCA view only. Tie rule (M7b task 0): probabilities are compared strictly, but rows that are an exact tie are skipped for the label check and counted in the model card.
 
 ### M8: Polish and ship (Day 7)
 - Guided camera tour through the scenes, plain-language explainers for each scene, 2 sample datasets (clear licenses only), loading screen with progress for the Pyodide download, error states.
@@ -217,9 +223,21 @@ Each milestone ends with a working, demo-able state. Ask Claude for the prompt f
 ### M9: Visual redesign, "the dive" (post-ship, added by the builder)
 Added after M8b. Displaces no v1 feature; it risks the demo-ready state, so it is built on a branch and the README GIFs are re-recorded after it merges.
 - **M9a (layout and tokens):** the page becomes one descent. Stages sit at depths (Surface → Checks → Models → Explore → Take it home), a depth gauge on the left shows progress and jumps between stages, and the background darkens with depth. Design tokens, self-hosted fonts (precached for offline use), restyled panels and buttons. No changes to the 3D scenes.
-- **M9b (scenes):** a "Full-screen view" toggle opens the 3D cloud over the whole window, with the legend and toolbar floating on it (Esc closes); the cloud pulses once each time a model finishes training while it is open; a sonar ping reveals the points when the cloud first appears and when switching PCA/UMAP; the canvas background matches the theme. Effects are short, then the scene goes back to drawing only on change (cheap on Iris Xe); `prefers-reduced-motion` skips them. (Narrowed from the M9 idea: the cloud does not exist while checks run, so it cannot react to them; an always-full-screen layout was swapped for a toggle to keep the boundary and error panels usable.)
+- **M9b (scenes):** a "Full-screen view" toggle opens the 3D cloud over the whole window, with the legend and toolbar floating on it (Esc closes); the cloud pulses once each time a model finishes training while it is open; a sonar ping reveals the points when the cloud first appears and when switching PCA/UMAP; the canvas background matches the theme. Effects are short, then the scene goes back to drawing only on change (cheap on Iris Xe); `prefers-reduced-motion` skips them.
 
 **Acceptance:** the whole flow still works on both samples; tour steps still find their panels; "UMAP view (display only)" and "PCA view (used for boundaries)" labels stay visible; works offline after first load; no frame-rate drop in the 3D view.
+
+### M10: Regression targets (stretch, post-ship, added by the builder)
+Added after M9. It displaces no v1 feature. The open ship items (README GIFs, the 60-second video, the fresh-browser test, one real Kaggle-style CSV) are finished on `main` first. M10 touches almost every stage, so it's built on a branch (`m10-regression`) and merged only after both parts pass; README GIFs are re-recorded after the merge if the classification flow looks different. The other stretch goals (Modal fallback, `svm`, `mlp_tfjs`) stay in Future work.
+- **Task type** comes from the target picker, which can now be overridden ("Treat as: categories / numbers"). `loadCsv` gets an optional `task: "classification" | "regression"` (default `"classification"`, so old calls behave the same). Family ids stay the same and map to regressors: `logreg` → `Ridge` (shown as "Linear regression"), `tree`, `forest`, `gboost` (`HistGradientBoostingRegressor`), `knn`. The baseline is `DummyRegressor("mean")`.
+- **M10a (Surface, Checks, Models):** regression variants of the pre-flight checks; a holdout split and CV folds stratified on target quantile bins; metrics R², RMSE and MAE, ranked by CV RMSE; overfit gap on R²; a regression "too good to be true" rule; terrain height = CV R². The Explore and Take-it-home stages show "Regression support for this part is coming" instead of breaking.
+- **M10b (Explore, Take it home):** a continuous colour scale in the cloud; a prediction surface instead of class regions; the largest errors glow; a residual-based error explorer; regression export (`score.py`, ONNX parity by tolerance); test-a-row shows a number; a regression sample dataset with a clear licence; tour and README updates.
+
+**Acceptance:** a regression CSV goes through the whole flow with honest labels; classification behaves exactly as before (same check codes on both samples); works offline after first load; no frame-rate drop.
+
+*As built (M10a, branch `m10-regression`):* `python/fathom/regression.py` holds the binned split (10 equal-count bins by rank, at least 10 rows each, fewer bins when rows are scarce), the binned row sample and folds, the scores and the largest-errors summary. Regression results and payloads carry `task: "regression"` (`SearchPayload.rankedBy: "rmse"`); classification payloads have no `task` field, so they and their check codes are byte-identical to `main` (pinned by `tests/fixtures/classification-baseline.json`). TypeScript types are unions: `RegModelResult`, `RegSearchPayload`, `RegTrialResult`, `RegTerrainPayload` next to the classification ones. The new check is `target_shape` (one value; far outliers beyond 3 × IQR over 1% of rows; |skew| > 2). Leakage thresholds stayed at the starting values (R² ≥ 0.95 or |ρ| ≥ 0.99 high, R² ≥ 0.90 warning): the strongest honest single feature measured R² 0.44 (50k `make_regression`). Python refuses `project`, `boundary`, `predictRow` and export for regression with the holding message, as a guard behind the UI. In the app's Pyodide (scikit-learn 1.8.0, pandas 3.0.2, run under Node), the 50k regression search took 25 s for 4 families.
+
+*As built (M10b, branch `m10-regression`):* the holding panels, Python's refusals and `RegressionHolding.tsx` are gone; regression has the full tour with its own step texts and explainers. The cloud samples display rows evenly over target bins, colours by value on viridis (from 0.12, so the darkest end stays visible on the dark background) clipped at the 2nd–98th percentile, and has a colour bar, a range filter and a point count. The prediction surface predicts the inverse-PCA grid: "Bands" draws cells where the band (6 bands at the training target's sixths) changes, "Regions" colours every cell at low alpha; the worst 10% of absolute errors glow. Agreement is the share of points in the same band, plus the mean absolute difference (31–48% on diabetes, the 50k file and the greenhouse sample; 86% on the leak file). The error explorer gives the number and its percentile, neighbours' actual values, exact Ridge contributions (with `intercept`) or the swap, permutation importance by RMSE (`importanceLabel`), and a predicted-vs-actual canvas (`RegErrorSummary.scatter`, at most 2,000 holdout points). Export writes a `prediction` column; `score.py --check` uses 1e-6 × max(1, max|y|). ONNX ships when every prediction is within 1e-4 × the target's training standard deviation on up to 200 holdout rows. Tree regressors get a float32 cast before the trees (onnxruntime rejects a float64 TreeEnsembleRegressor output). The kNN regressor's last Cast is made float64 when skl2onnx casts it to float32 under a float64 output (any category or date column). Gradient boosting gets no ONNX (32-bit rounding moves its predictions by 0.4–4.3). The sample is `public/samples/greenhouse-yield.csv` from `scripts/make_greenhouse_sample.py` (seed 20261222, 5,000 rows, CC0, made up). `metadata.json` carries `task` for regression only, so classification bundles are unchanged.
 
 ## 6. Cut list (drop in this order if behind)
 1. TF.js neural net (`mlp_tfjs`).

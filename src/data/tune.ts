@@ -28,7 +28,11 @@ export async function runTune(family: TuneFamily, budgetSeconds: number): Promis
     if (!isTerrainPayload(payload)) throw new Error("Python sent back an unexpected answer from tuning.");
     console.info(
       `[fathom] terrain ${family}: ${payload.trials.length} trials, ${payload.skipped} skipped, ${payload.seconds} s, code ${terrainCheckCode(payload)}` +
-        (payload.tuned?.holdout ? `, tuned holdout F1 ${payload.tuned.holdout.f1}` : ""),
+        (payload.tuned?.task === "regression" && payload.tuned.holdout
+          ? `, tuned holdout R² ${payload.tuned.holdout.r2}, RMSE ${payload.tuned.holdout.rmse}`
+          : payload.tuned?.task !== "regression" && payload.tuned?.holdout
+            ? `, tuned holdout F1 ${payload.tuned.holdout.f1}`
+            : ""),
     );
     if (isCurrent()) useStore.getState().setTune({ kind: "done", payload, runId, added: false });
   } catch (err) {

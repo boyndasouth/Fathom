@@ -5,7 +5,7 @@
 // ort-wasm-simd-threaded.wasm (14.2 MiB), which Vite copies into dist/assets, so it is served from
 // our own site (under the 25 MiB per-file limit), not from a CDN. It is imported only when needed.
 import type { CellValue } from "../worker/protocol";
-import { buildFeeds, type OnnxInput, type OnnxOutputs } from "./onnxFeeds";
+import { buildFeeds, isRegOutputs, type OnnxInput, type OnnxOutputs } from "./onnxFeeds";
 import { ORT_WASM_URL } from "./ortWasm";
 
 export { ORT_VERSION } from "./ortVersion";
@@ -25,9 +25,12 @@ function loadOrt(): Promise<Ort> {
 }
 
 export interface OnnxAnswer {
+  /** Classification only (empty for regression). */
   labels: string[];
-  /** Row-major, rows × classes (float32 from the model). */
+  /** Row-major, rows × classes (float32 from the model). Classification only. */
   proba: Float32Array | Float64Array;
+  /** M10b, regression: one predicted value per row (float32 from the model). Empty for classification. */
+  values: Float32Array | Float64Array;
   ms: number;
 }
 
@@ -49,13 +52,18 @@ export async function loadOnnx(bytes: Uint8Array, inputs: readonly OnnxInput[], 
       for (const [name, f] of Object.entries(buildFeeds(inputs, rows))) {
         feeds[name] = f.type === "string" ? new ort.Tensor("string", f.data, [n, 1]) : new ort.Tensor("float64", f.data, [n, 1]);
       }
+      if (isRegOutputs(outputs)) {
+        const data = (await session.run(feeds, [outputs.prediction]))[outputs.prediction].data;
+        if (!(data instanceof Float32Array || data instanceof Float64Array)) throw new Error("The ONNX file's predictions aren't numbers.");
+        return { labels: [], proba: new Float32Array(0), values: data, ms: performance.now() - t0 };
+      }
       const out = await session.run(feeds, [outputs.label, outputs.probabilities]);
       const label = out[outputs.label];
       const proba = out[outputs.probabilities];
       const labels = Array.from(label.data as ArrayLike<unknown>, (v) => String(v));
       const data = proba.data;
       if (!(data instanceof Float32Array || data instanceof Float64Array)) throw new Error("The ONNX file's probabilities aren't numbers.");
-      return { labels, proba: data, ms: performance.now() - t0 };
+      return { labels, proba: data, values: new Float32Array(0), ms: performance.now() - t0 };
     },
     release: () => session.release(),
   };

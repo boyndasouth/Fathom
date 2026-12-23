@@ -1,13 +1,19 @@
 // Worker message protocol. Names and shapes come from SPEC.md section 4; do not rename.
 // `ready` carries `sklearnVersion` (M1); `progress` may carry `partial` (M3). Both are in SPEC.md.
 // M6b: `search` may carry `terrain`; its partials have a `kind` ("terrainStart", "trial"), a ModelResult has none.
+// M10a: `loadCsv` may carry `task`. Regression payloads carry `task: "regression"`; classification payloads
+// have no `task` field (missing means "classification"), so they are exactly as before M10.
 
 export type JobId = string;
+
+/** M10a. What the model predicts: a category (classification) or a number (regression). */
+export type Task = "classification" | "regression";
 
 // Requests (main -> worker)
 export type Req =
   | { type: "init" }
-  | { type: "loadCsv"; id: JobId; csvText: string; targetColumn: string; seed: number }
+  /** `task` (M10a): default "classification", so older calls behave the same. */
+  | { type: "loadCsv"; id: JobId; csvText: string; targetColumn: string; seed: number; task?: Task }
   | { type: "preflight"; id: JobId }
   /** `terrain` (M6b): tune ONE family on a grid of two hyperparameters; `models` has exactly one entry. */
   | { type: "search"; id: JobId; models: ModelFamily[]; cvFolds: number; budgetSeconds: number; terrain?: { gridSize: number } }
@@ -30,7 +36,8 @@ export type ModelFamily =
 // ---- Payloads (M2). Python returns plain dicts with these same keys.
 
 export type Severity = "high" | "warning" | "info";
-export type CheckName = "leakage" | "duplicates" | "id_column" | "imbalance" | "overlap";
+/** "target_shape" (M10a, regression only) replaces "imbalance": one value, a long tail, far outliers. */
+export type CheckName = "leakage" | "duplicates" | "id_column" | "imbalance" | "overlap" | "target_shape";
 
 export interface Finding {
   check: CheckName;
@@ -62,6 +69,8 @@ export interface LoadCsvResult {
   columns: number;
   /** Rows left out because the target column was empty. */
   droppedMissingTarget: number;
+  /** M10a: the task Python used (echoes the request). */
+  task?: Task;
 }
 
 function isRecord(x: unknown): x is Record<string, unknown> {
@@ -69,7 +78,7 @@ function isRecord(x: unknown): x is Record<string, unknown> {
 }
 
 const SEVERITIES: readonly string[] = ["high", "warning", "info"];
-const CHECKS: readonly string[] = ["leakage", "duplicates", "id_column", "imbalance", "overlap"];
+const CHECKS: readonly string[] = ["leakage", "duplicates", "id_column", "imbalance", "overlap", "target_shape"];
 const KINDS: readonly string[] = ["numeric", "categorical", "date", "text"];
 const ACTIONS: readonly string[] = ["impute_scale", "impute_onehot", "date_parts", "drop"];
 
@@ -114,8 +123,15 @@ export function isPreflightPayload(x: unknown): x is PreflightPayload {
   );
 }
 
+const isTask = (x: unknown): x is Task => x === "classification" || x === "regression";
+
 export function isLoadCsvResult(x: unknown): x is LoadCsvResult {
-  return isRecord(x) && isCount(x.rows) && isCount(x.columns) && isCount(x.droppedMissingTarget);
+  return isRecord(x) && isCount(x.rows) && isCount(x.columns) && isCount(x.droppedMissingTarget) && optional(x.task, isTask);
+}
+
+/** The task of a payload or result: a missing `task` means classification (payloads from before M10). */
+export function taskOf(x: { task?: Task } | null | undefined): Task {
+  return x?.task === "regression" ? "regression" : "classification";
 }
 
 // ---- Payloads (M3): model search. Python (python/fathom/search.py) returns the same keys.
@@ -129,7 +145,9 @@ export interface Scores {
   rocAuc: number | null;
 }
 
+/** A classification result (Python sends no `task` field for these). */
 export interface ModelResult {
+  task?: "classification";
   modelId: string;
   family: ModelFamily | "baseline";
   label: string;
@@ -147,6 +165,7 @@ export interface ModelResult {
 }
 
 export interface SearchPayload {
+  task?: "classification";
   results: ModelResult[];
   rankedBy: "f1_macro";
   cvFolds: number;
@@ -166,8 +185,108 @@ function isScores(x: unknown): x is Scores {
   return isRecord(x) && isScore(x.accuracy) && isScore(x.f1) && (x.rocAuc === null || isScore(x.rocAuc));
 }
 
-export function isModelResult(x: unknown): x is ModelResult {
+// ---- Payloads (M10a): regression results. Python: search.py / regression.py.
+
+/** R² (1 is perfect, 0 is no better than guessing the average, can be negative), RMSE and MAE in target units. */
+export interface RegScores {
+  r2: number;
+  rmse: number;
+  mae: number;
+}
+
+/** ModelResult.errors for regression: the holdout's largest absolute errors (no confusion matrix). */
+export interface RegErrorSummary {
+  modelId: string;
+  mae: number;
+  rmse: number;
+  medianAbsError: number;
+  /** Holdout rows, at most 200, largest |error| first. `error` = predicted − actual. */
+  largest: { rowId: number; actual: number; predicted: number; error: number }[];
+  /** M10b: at most 2,000 holdout rows, evenly spread over the actual values, for the predicted-vs-actual chart. */
+  scatter?: { rowIds: number[]; actual: number[]; predicted: number[] };
+}
+
+export interface RegModelResult {
+  task: "regression";
+  modelId: string;
+  family: ModelFamily | "baseline";
+  label: string;
+  params: Record<string, string | number | boolean | null>;
+  status: "done" | "skipped_budget" | "failed";
+  note?: string;
+  cv?: RegScores;
+  cvRmseStd?: number;
+  trainR2?: number;
+  /** Train R² − CV R². */
+  overfitGap?: number;
+  holdout?: RegScores;
+  fitSeconds?: number;
+  errors?: RegErrorSummary;
+}
+
+export interface RegSearchPayload {
+  task: "regression";
+  results: RegModelResult[];
+  rankedBy: "rmse";
+  cvFolds: number;
+  searchRows: number;
+  holdoutRows: number;
+  seconds: number;
+  tooGood: { flagged: boolean; reason: string; relatedFinding?: string };
+}
+
+export type AnyModelResult = ModelResult | RegModelResult;
+export type AnySearchPayload = SearchPayload | RegSearchPayload;
+
+function isRegScores(x: unknown): x is RegScores {
+  return isRecord(x) && isNum(x.r2) && x.r2 <= 1 && isNum(x.rmse) && x.rmse >= 0 && isNum(x.mae) && x.mae >= 0;
+}
+
+export function isRegErrorSummary(x: unknown): x is RegErrorSummary {
+  if (!isRecord(x) || !isStr(x.modelId)) return false;
+  if (![x.mae, x.rmse, x.medianAbsError].every((v) => isNum(v) && v >= 0)) return false;
+  return (
+    Array.isArray(x.largest) &&
+    x.largest.length <= 200 &&
+    x.largest.every((e) => isRecord(e) && isCount(e.rowId) && isNum(e.actual) && isNum(e.predicted) && isNum(e.error)) &&
+    optional(x.scatter, isScatter)
+  );
+}
+
+function isScatter(x: unknown): boolean {
+  if (!isRecord(x) || !Array.isArray(x.rowIds) || !Array.isArray(x.actual) || !Array.isArray(x.predicted)) return false;
+  const n = x.rowIds.length;
+  return n <= 2000 && x.actual.length === n && x.predicted.length === n && x.rowIds.every(isCount) && x.actual.every(isNum) && x.predicted.every(isNum);
+}
+
+function isRegModelResult(x: Record<string, unknown>): boolean {
+  const paramsOk =
+    isRecord(x.params) &&
+    Object.values(x.params).every((v) => v === null || isStr(v) || typeof v === "boolean" || isNum(v));
+  const base =
+    x.task === "regression" &&
+    isStr(x.modelId) &&
+    FAMILIES.includes(x.family as string) &&
+    isStr(x.label) &&
+    paramsOk &&
+    STATUSES.includes(x.status as string) &&
+    optional(x.note, isStr) &&
+    optional(x.cv, isRegScores) &&
+    optional(x.holdout, isRegScores) &&
+    optional(x.cvRmseStd, (v) => isNum(v) && v >= 0) &&
+    optional(x.trainR2, (v) => isNum(v) && v <= 1) &&
+    optional(x.overfitGap, isNum) &&
+    optional(x.fitSeconds, (v) => isNum(v) && v >= 0) &&
+    optional(x.errors, (v) => isRegErrorSummary(v) && v.modelId === x.modelId);
+  if (!base) return false;
+  return x.status === "done" ? isRegScores(x.cv) && isRegScores(x.holdout) && isNum(x.overfitGap) : isStr(x.note);
+}
+
+/** A classification ModelResult (no `task`, or "classification") or a regression one (M10a). */
+export function isModelResult(x: unknown): x is AnyModelResult {
   if (!isRecord(x)) return false;
+  if (x.task === "regression") return isRegModelResult(x);
+  if (x.task !== undefined && x.task !== "classification") return false;
   const paramsOk =
     isRecord(x.params) &&
     Object.values(x.params).every((v) => v === null || isStr(v) || typeof v === "boolean" || isNum(v));
@@ -190,12 +309,13 @@ export function isModelResult(x: unknown): x is ModelResult {
   return x.status === "done" ? isScores(x.cv) && isScores(x.holdout) && isNum(x.overfitGap) : isStr(x.note);
 }
 
-export function isSearchPayload(x: unknown): x is SearchPayload {
+/** Classification (rankedBy "f1_macro", no regression results) or regression (M10a: rankedBy "rmse", every result regression). */
+export function isSearchPayload(x: unknown): x is AnySearchPayload {
+  if (!isRecord(x) || !optional(x.task, isTask) || !Array.isArray(x.results)) return false;
+  const task = x.task === "regression" ? "regression" : "classification";
   return (
-    isRecord(x) &&
-    Array.isArray(x.results) &&
-    x.results.every(isModelResult) &&
-    x.rankedBy === "f1_macro" &&
+    x.results.every((r) => isModelResult(r) && taskOf(r) === task) &&
+    x.rankedBy === (task === "regression" ? "rmse" : "f1_macro") &&
     isCount(x.cvFolds) &&
     x.cvFolds >= 2 &&
     isCount(x.searchRows) &&
@@ -215,6 +335,8 @@ export type RowSplit = "train" | "holdout";
 export type CellValue = string | number | null;
 
 export interface ProjectPayload {
+  /** Never sent (classification payloads have no `task`); declared so `taskOf` accepts every payload. */
+  task?: "classification";
   method: ProjectMethod;
   /** Display rows (at most 20,000). */
   n: number;
@@ -240,7 +362,7 @@ export interface ProjectPayload {
 const isCell = (v: unknown): v is CellValue => v === null || isStr(v) || isNum(v);
 
 export function isProjectPayload(x: unknown): x is ProjectPayload {
-  if (!isRecord(x)) return false;
+  if (!isRecord(x) || x.task !== undefined) return false;
   if (x.method !== "pca" && x.method !== "umap") return false;
   if (!isCount(x.n) || !isCount(x.totalRows) || x.n > x.totalRows || typeof x.sampled !== "boolean") return false;
   if (!isCount(x.dims) || x.dims < 1 || (x.method === "pca" && x.dims !== 3)) return false;
@@ -259,9 +381,60 @@ export function isProjectPayload(x: unknown): x is ProjectPayload {
   return Object.values(x.rows).every((col) => Array.isArray(col) && col.length === n && col.every(isCell));
 }
 
+/** M10b: a regression projection. `target` holds the drawn rows' target values (raw float32 bytes from Python). */
+export interface RegProjectPayload {
+  task: "regression";
+  method: ProjectMethod;
+  n: number;
+  totalRows: number;
+  sampled: boolean;
+  dims: number;
+  values: Float32Array;
+  explainedVariance?: number[];
+  target: Float32Array;
+  targetName: string;
+  /** Of the drawn target values. Colours are clipped at p2 and p98. */
+  targetStats: { min: number; p2: number; median: number; p98: number; max: number };
+  split: RowSplit[];
+  rowIds: number[];
+  rows: Record<string, CellValue[]>;
+  projectionCode: string;
+}
+
+export type AnyProjectPayload = ProjectPayload | RegProjectPayload;
+
+export function isRegProjectPayload(x: unknown): x is RegProjectPayload {
+  if (!isRecord(x) || x.task !== "regression") return false;
+  if (x.method !== "pca" && x.method !== "umap") return false;
+  if (!isCount(x.n) || !isCount(x.totalRows) || x.n > x.totalRows || typeof x.sampled !== "boolean") return false;
+  if (!isCount(x.dims) || x.dims < 1 || (x.method === "pca" && x.dims !== 3)) return false;
+  const n = x.n;
+  if (!(x.values instanceof Float32Array) || x.values.length !== n * x.dims) return false;
+  if (x.method === "pca") {
+    const ev = x.explainedVariance;
+    if (!Array.isArray(ev) || ev.length !== 3 || !ev.every(isScore)) return false;
+  } else if (x.explainedVariance !== undefined) return false;
+  if (!(x.target instanceof Float32Array) || x.target.length !== n || !x.target.every(Number.isFinite)) return false;
+  if (!isStr(x.targetName)) return false;
+  const st = x.targetStats;
+  if (!isRecord(st) || ![st.min, st.p2, st.median, st.p98, st.max].every(isNum)) return false;
+  if (!((st.min as number) <= (st.p2 as number) && (st.p2 as number) <= (st.median as number) && (st.median as number) <= (st.p98 as number) && (st.p98 as number) <= (st.max as number))) return false;
+  if (!Array.isArray(x.split) || x.split.length !== n || !x.split.every((s) => s === "train" || s === "holdout")) return false;
+  if (!Array.isArray(x.rowIds) || x.rowIds.length !== n || !x.rowIds.every(isCount)) return false;
+  if (!isRecord(x.rows) || !isStr(x.projectionCode)) return false;
+  return Object.values(x.rows).every((col) => Array.isArray(col) && col.length === n && col.every(isCell));
+}
+
+/** A classification projection (no `task`) or a regression one (M10b). */
+export function isAnyProjectPayload(x: unknown): x is AnyProjectPayload {
+  return isRecord(x) && x.task === "regression" ? isRegProjectPayload(x) : isProjectPayload(x);
+}
+
 // ---- Payloads (M5): decision boundaries in the PCA view. Python: python/fathom/boundary.py.
 
 export interface BoundaryPayload {
+  /** Never sent; see ProjectPayload.task. */
+  task?: "classification";
   modelId: string;
   gridSize: number;
   /** projectionCode of the PCA cloud this was computed for. */
@@ -286,7 +459,7 @@ const isTriple = (x: unknown): x is [number, number, number] => Array.isArray(x)
 
 /** Runtime check. `points`: the number of displayed points the payload must cover. */
 export function isBoundaryPayload(x: unknown, points?: number): x is BoundaryPayload {
-  if (!isRecord(x)) return false;
+  if (!isRecord(x) || x.task !== undefined) return false;
   if (!isStr(x.modelId) || !isStr(x.projectionCode) || !isCount(x.gridSize) || x.gridSize < 2) return false;
   if (!isRecord(x.bounds) || !isTriple(x.bounds.min) || !isTriple(x.bounds.max)) return false;
   const lo = x.bounds.min;
@@ -303,6 +476,52 @@ export function isBoundaryPayload(x: unknown, points?: number): x is BoundaryPay
   if (!x.pointCorrect.every((c) => c === 0 || c === 1)) return false;
   if (points !== undefined && x.pointPred.length !== points) return false;
   return isScore(x.agreement) && isNum(x.ms) && x.ms >= 0;
+}
+
+/**
+ * M10b: a regression prediction surface. `bandEdges`: 7 edges (the training target's min, its quantiles at
+ * 1/6 … 5/6, and its max) that cut values into 6 bands. `pointError` = predicted − actual.
+ */
+export interface RegBoundaryPayload {
+  task: "regression";
+  modelId: string;
+  gridSize: number;
+  projectionCode: string;
+  bounds: { min: [number, number, number]; max: [number, number, number] };
+  bandEdges: number[];
+  /** gridSize³ predicted values, x fastest. */
+  cellValue: Float32Array;
+  /** Per displayed point, same order as the projection. */
+  pointPred: Float32Array;
+  pointError: Float32Array;
+  /** Share of displayed points whose grid prediction is in the same band as the real one (0–1). */
+  agreement: number;
+  /** Mean |grid prediction − real prediction| over displayed points, in target units. */
+  meanAbsDiff: number;
+  ms: number;
+}
+
+export type AnyBoundaryPayload = BoundaryPayload | RegBoundaryPayload;
+
+export function isRegBoundaryPayload(x: unknown, points?: number): x is RegBoundaryPayload {
+  if (!isRecord(x) || x.task !== "regression") return false;
+  if (!isStr(x.modelId) || !isStr(x.projectionCode) || !isCount(x.gridSize) || x.gridSize < 2) return false;
+  if (!isRecord(x.bounds) || !isTriple(x.bounds.min) || !isTriple(x.bounds.max)) return false;
+  const lo = x.bounds.min;
+  const hi = x.bounds.max;
+  if (!lo.every((v, i) => v < hi[i])) return false;
+  const e = x.bandEdges;
+  if (!Array.isArray(e) || e.length !== 7 || !e.every(isNum) || !e.every((v, i) => i === 0 || (e[i - 1] as number) <= v)) return false;
+  if (!(x.cellValue instanceof Float32Array) || x.cellValue.length !== x.gridSize ** 3 || !x.cellValue.every(Number.isFinite)) return false;
+  if (!(x.pointPred instanceof Float32Array) || !(x.pointError instanceof Float32Array) || x.pointError.length !== x.pointPred.length) return false;
+  if (!x.pointPred.every(Number.isFinite) || !x.pointError.every(Number.isFinite)) return false;
+  if (points !== undefined && x.pointPred.length !== points) return false;
+  return isScore(x.agreement) && isNum(x.meanAbsDiff) && x.meanAbsDiff >= 0 && isNum(x.ms) && x.ms >= 0;
+}
+
+/** A classification boundary (no `task`) or a regression surface (M10b). */
+export function isAnyBoundaryPayload(x: unknown, points?: number): x is AnyBoundaryPayload {
+  return isRecord(x) && x.task === "regression" ? isRegBoundaryPayload(x, points) : isBoundaryPayload(x, points);
 }
 
 // ---- Payloads (M6a): error explorer. Python: python/fathom/explain.py.
@@ -328,6 +547,8 @@ export interface Neighbour {
 }
 
 export interface PredictRowPayload {
+  /** Never sent; see ProjectPayload.task. */
+  task?: "classification";
   modelId: string;
   rowId?: number;
   predicted: string;
@@ -386,7 +607,7 @@ function isNeighbour(x: unknown): x is Neighbour {
 }
 
 export function isPredictRowPayload(x: unknown): x is PredictRowPayload {
-  if (!isRecord(x)) return false;
+  if (!isRecord(x) || x.task !== undefined) return false;
   if (!isStr(x.modelId) || !isStr(x.predicted) || !optional(x.rowId, isCount) || !optional(x.actual, isStr)) return false;
   if (x.proba !== undefined && !(isRecord(x.proba) && Object.values(x.proba).every(isScore))) return false;
   if (!Array.isArray(x.neighbours) || !x.neighbours.every(isNeighbour) || !isStr(x.neighbourSummary)) return false;
@@ -397,6 +618,66 @@ export function isPredictRowPayload(x: unknown): x is PredictRowPayload {
   const gi = x.globalImportance;
   if (gi !== undefined && !(Array.isArray(gi) && gi.every((g) => isRecord(g) && isStr(g.column) && isNum(g.mean) && isNum(g.std)))) return false;
   return isTriple(x.rowPca) && isCellRecord(x.rowValues) && isNum(x.ms) && x.ms >= 0;
+}
+
+/** M10b: a regression neighbour: actual and predicted values instead of labels. */
+export interface RegNeighbour {
+  rowId: number;
+  distance: number;
+  actual: number;
+  predicted: number;
+  pca: [number, number, number];
+  values: Record<string, CellValue>;
+}
+
+/**
+ * M10b: a regression explanation. `effect` is in target units: the linear contribution (Ridge, exact; the
+ * contributions plus `intercept` rebuild the prediction) or the change in the predicted value when the column
+ * is replaced by a typical one. `globalImportance` is the increase in RMSE when a column is shuffled.
+ */
+export interface RegPredictRowPayload {
+  task: "regression";
+  modelId: string;
+  rowId?: number;
+  predicted: number;
+  actual?: number;
+  /** Share of training targets (0–100) below the prediction. */
+  percentile: number;
+  neighbours: RegNeighbour[];
+  neighbourSummary: string;
+  contributions: Contribution[];
+  method: ExplainMethod;
+  methodLabel: string;
+  globalImportance?: { column: string; mean: number; std: number }[];
+  importanceLabel?: string;
+  intercept?: number;
+  rowPca: [number, number, number];
+  rowValues: Record<string, CellValue>;
+  ms: number;
+}
+
+export type AnyPredictRowPayload = PredictRowPayload | RegPredictRowPayload;
+
+function isRegNeighbour(x: unknown): x is RegNeighbour {
+  return isRecord(x) && isCount(x.rowId) && isNum(x.distance) && x.distance >= 0 && isNum(x.actual) && isNum(x.predicted) && isTriple(x.pca) && isCellRecord(x.values);
+}
+
+export function isRegPredictRowPayload(x: unknown): x is RegPredictRowPayload {
+  if (!isRecord(x) || x.task !== "regression") return false;
+  if (!isStr(x.modelId) || !isNum(x.predicted) || !optional(x.rowId, isCount) || !optional(x.actual, isNum)) return false;
+  if (!isNum(x.percentile) || x.percentile < 0 || x.percentile > 100) return false;
+  if (!Array.isArray(x.neighbours) || !x.neighbours.every(isRegNeighbour) || !isStr(x.neighbourSummary)) return false;
+  if (!Array.isArray(x.contributions) || !x.contributions.every((c) => isRecord(c) && isStr(c.column) && isNum(c.effect) && isCell(c.value))) return false;
+  if (x.method !== "linear_contribution" && x.method !== "typical_value_swap") return false;
+  if (!isStr(x.methodLabel) || !optional(x.importanceLabel, isStr) || !optional(x.intercept, isNum)) return false;
+  const gi = x.globalImportance;
+  if (gi !== undefined && !(Array.isArray(gi) && gi.every((g) => isRecord(g) && isStr(g.column) && isNum(g.mean) && isNum(g.std)))) return false;
+  return isTriple(x.rowPca) && isCellRecord(x.rowValues) && isNum(x.ms) && x.ms >= 0;
+}
+
+/** A classification explanation (no `task`) or a regression one (M10b). */
+export function isAnyPredictRowPayload(x: unknown): x is AnyPredictRowPayload {
+  return isRecord(x) && x.task === "regression" ? isRegPredictRowPayload(x) : isPredictRowPayload(x);
 }
 
 // ---- Payloads (M6b): hyperparameter terrain. Python: python/fathom/terrain.py.
@@ -411,8 +692,10 @@ export interface TerrainAxis {
   log: boolean;
 }
 
+/** A classification trial (no `task`): height = CV F1. */
 export interface TrialResult {
   kind: "trial";
+  task?: "classification";
   family: ModelFamily;
   /** x index, y index. */
   i: number;
@@ -424,9 +707,29 @@ export interface TrialResult {
   seconds: number;
 }
 
+/** M10a: a regression trial. Height = CV R² (`score`); `scoreLabel` is "R²". */
+export interface RegTrialResult {
+  kind: "trial";
+  task: "regression";
+  family: ModelFamily;
+  i: number;
+  j: number;
+  params: Record<string, number>;
+  score: number;
+  scoreStd: number;
+  trainScore: number;
+  scoreLabel: "R²";
+  seconds: number;
+}
+
+export type AnyTrialResult = TrialResult | RegTrialResult;
+
 /** First partial of a terrain run: the axes, so the surface can be laid out before trials arrive. */
 export interface TerrainStart {
   kind: "terrainStart";
+  /** M10a: "regression" (with scoreLabel "R²"); missing means classification. */
+  task?: Task;
+  scoreLabel?: "R²";
   family: ModelFamily;
   x: TerrainAxis;
   y: TerrainAxis;
@@ -437,6 +740,7 @@ export interface TerrainStart {
 
 export interface TerrainPayload {
   kind: "terrain";
+  task?: "classification";
   family: ModelFamily;
   x: TerrainAxis;
   y: TerrainAxis;
@@ -450,16 +754,59 @@ export interface TerrainPayload {
   tuned?: ModelResult;
 }
 
+/** M10a: a regression terrain (height = CV R²). */
+export interface RegTerrainPayload {
+  kind: "terrain";
+  task: "regression";
+  scoreLabel: "R²";
+  family: ModelFamily;
+  x: TerrainAxis;
+  y: TerrainAxis;
+  trials: RegTrialResult[];
+  skipped: number;
+  rows: number;
+  cvFolds: number;
+  seconds: number;
+  best?: { i: number; j: number };
+  tuned?: RegModelResult;
+}
+
+export type AnyTerrainPayload = TerrainPayload | RegTerrainPayload;
+
 const MODEL_FAMILIES: readonly string[] = ["logreg", "tree", "forest", "gboost", "knn", "svm", "mlp_tfjs"];
 
 function isAxis(x: unknown): x is TerrainAxis {
   return isRecord(x) && isStr(x.name) && Array.isArray(x.values) && x.values.length >= 1 && x.values.every(isNum) && typeof x.log === "boolean";
 }
 
+function isRegTrial(x: Record<string, unknown>, nx: number, ny: number): boolean {
+  return (
+    x.kind === "trial" &&
+    MODEL_FAMILIES.includes(x.family as string) &&
+    isCount(x.i) &&
+    isCount(x.j) &&
+    x.i < nx &&
+    x.j < ny &&
+    isRecord(x.params) &&
+    Object.values(x.params).every(isNum) &&
+    isNum(x.score) &&
+    x.score <= 1 &&
+    isNum(x.scoreStd) &&
+    x.scoreStd >= 0 &&
+    isNum(x.trainScore) &&
+    x.trainScore <= 1 &&
+    x.scoreLabel === "R²" &&
+    isNum(x.seconds) &&
+    x.seconds >= 0
+  );
+}
+
 /** `nx`, `ny`: axis lengths the indices must fit (when known). */
-export function isTrialResult(x: unknown, nx = Infinity, ny = Infinity): x is TrialResult {
+export function isTrialResult(x: unknown, nx = Infinity, ny = Infinity): x is AnyTrialResult {
+  if (isRecord(x) && x.task === "regression") return isRegTrial(x, nx, ny);
   return (
     isRecord(x) &&
+    x.task === undefined &&
     x.kind === "trial" &&
     MODEL_FAMILIES.includes(x.family as string) &&
     isCount(x.i) &&
@@ -481,6 +828,8 @@ export function isTerrainStart(x: unknown): x is TerrainStart {
   return (
     isRecord(x) &&
     x.kind === "terrainStart" &&
+    optional(x.task, isTask) &&
+    (x.task === "regression" ? x.scoreLabel === "R²" : x.scoreLabel === undefined) &&
     MODEL_FAMILIES.includes(x.family as string) &&
     isAxis(x.x) &&
     isAxis(x.y) &&
@@ -490,13 +839,16 @@ export function isTerrainStart(x: unknown): x is TerrainStart {
   );
 }
 
-export function isTerrainPayload(x: unknown): x is TerrainPayload {
+export function isTerrainPayload(x: unknown): x is AnyTerrainPayload {
   if (!isRecord(x) || x.kind !== "terrain" || !MODEL_FAMILIES.includes(x.family as string)) return false;
+  if (!optional(x.task, isTask)) return false;
+  const task = taskOf(x as { task?: Task });
+  if (task === "regression" ? x.scoreLabel !== "R²" : x.scoreLabel !== undefined) return false;
   if (!isAxis(x.x) || !isAxis(x.y)) return false;
   const nx = x.x.values.length;
   const ny = x.y.values.length;
-  if (!Array.isArray(x.trials) || !x.trials.every((t) => isTrialResult(t, nx, ny))) return false;
-  const cells = new Set(x.trials.map((t: TrialResult) => t.i + nx * t.j));
+  if (!Array.isArray(x.trials) || !x.trials.every((t) => isTrialResult(t, nx, ny) && taskOf(t) === task)) return false;
+  const cells = new Set(x.trials.map((t: AnyTrialResult) => t.i + nx * t.j));
   if (cells.size !== x.trials.length) return false; // each setting at most once
   if (!isCount(x.skipped) || x.skipped + x.trials.length !== nx * ny) return false;
   if (!isCount(x.rows) || !isCount(x.cvFolds) || !isNum(x.seconds)) return false;
@@ -504,15 +856,15 @@ export function isTerrainPayload(x: unknown): x is TerrainPayload {
     const b = x.best;
     if (!isRecord(b) || !isCount(b.i) || !isCount(b.j) || !cells.has((b.i as number) + nx * (b.j as number))) return false;
   }
-  if (x.tuned !== undefined && !(isModelResult(x.tuned) && x.tuned.modelId === `${x.family}_tuned`)) return false;
+  if (x.tuned !== undefined && !(isModelResult(x.tuned) && taskOf(x.tuned) === task && x.tuned.modelId === `${x.family}_tuned`)) return false;
   return true;
 }
 
 /** What a `progress.partial` is: a finished model (no `kind`), a terrain start, or a trial. */
 export type Partial =
-  | { kind: "model"; model: ModelResult }
+  | { kind: "model"; model: AnyModelResult }
   | { kind: "terrainStart"; start: TerrainStart }
-  | { kind: "trial"; trial: TrialResult }
+  | { kind: "trial"; trial: AnyTrialResult }
   | { kind: "invalid" };
 
 export function classifyPartial(x: unknown): Partial {
@@ -541,6 +893,8 @@ export type ExportOnnx =
       tiedRowsSkipped: number;
       opset: number;
     }
+  /** M10b, regression: every prediction within `tolerance` (1e-4 × the training target's standard deviation). */
+  | { ok: true; sizeBytes: number; parityRows: number; maxAbsDiff: number; tolerance: number; opset: number }
   | { ok: false; reason: string };
 
 export interface ExportPayload {
@@ -558,9 +912,12 @@ export const EXPORT_ONNX_FILES = ["model.onnx", "onnx_inputs.json"] as const;
 function isExportOnnx(x: unknown): x is ExportOnnx {
   if (!isRecord(x)) return false;
   if (x.ok === false) return isStr(x.reason) && x.reason.length > 0;
-  return x.ok === true && isCount(x.sizeBytes) && x.sizeBytes > 0 && isCount(x.parityRows) && x.parityRows > 0 &&
-    isNum(x.maxProbaDiff) && x.maxProbaDiff >= 0 && isCount(x.tiedRowsSkipped) && x.tiedRowsSkipped <= x.parityRows &&
-    isCount(x.opset);
+  if (x.ok !== true || !isCount(x.sizeBytes) || x.sizeBytes <= 0 || !isCount(x.parityRows) || x.parityRows <= 0 || !isCount(x.opset)) return false;
+  if ("maxAbsDiff" in x) {
+    // Regression: no tie rule, so no tiedRowsSkipped; the difference is within the tolerance.
+    return isNum(x.maxAbsDiff) && x.maxAbsDiff >= 0 && isNum(x.tolerance) && x.tolerance > 0 && x.maxAbsDiff <= x.tolerance && !("tiedRowsSkipped" in x);
+  }
+  return isNum(x.maxProbaDiff) && x.maxProbaDiff >= 0 && isCount(x.tiedRowsSkipped) && x.tiedRowsSkipped <= x.parityRows;
 }
 
 export function isExportPayload(x: unknown): x is ExportPayload {

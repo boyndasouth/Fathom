@@ -431,3 +431,39 @@ Two converter changes were needed:
 `onnx_inputs.json` now gives SVC's real `probabilitiesType` (float64). **Not changed (already on `main`):** the other classifiers always write `"float32"`, but on numbers-only data (breast cancer) logistic regression and kNN output float64 too. The browser reads both, so only the doc is wrong.
 
 **Cross-platform pickles.** SVM bundles made in the browser, unzipped and checked with `python score.py --check <csv>` on desktop: 5 of 5 "OK: this folder works on this computer" (Penguins, breast cancer, greenhouse, both 50k files; largest differences 3.3e-16 to 4.6e-12). SVC and SVR need no fix like kNN's: libsvm's arrays load on 64-bit Python as they are.
+
+## M12, Spike D: a neural network in TensorFlow.js (seed 42)
+
+**Result: passes.** The network repeats byte for byte, and a scikit-learn copy with the same weights reproduces its predictions, so `mlp_tfjs` was built. Measured on the target laptop (i5-1155G7, Iris Xe) in headless Edge, in a module Web Worker, on the search rows Fathom itself uses (preprocessed by the shared preprocessor).
+
+**Versions (checked 2026-12-23).** `@tensorflow/tfjs-core`, `tfjs-backend-wasm` and `tfjs-backend-cpu` 4.22.0 are the latest releases (January 2025; no release since, a maintenance risk to keep in mind). `tfjs-layers` is not used: the network is a plain training loop on tfjs-core (matMul, ReLU, Adam, L2), so its starting weights come from our own seeded generator (mulberry32, Glorot uniform) and each epoch's order from a second seeded generator. TF.js's own `fit` shuffle uses `Math.random`. Core-only builds need `import "@tensorflow/tfjs-core/dist/register_all_gradients"`, and chained methods (`.toFloat()`) are not registered, so the code calls `tf.cast`.
+
+**Determinism.** Two trainings with the same data and seed, 40 epochs, compared as SHA-1 of every weight byte:
+
+| Data (search rows × features) | `cpu` (2 runs) | `wasm`, SIMD, one thread (2 runs) | Same weights twice |
+|---|---|---|---|
+| Penguins (275 × 10, 3 classes) | 1.02 s, 0.69 s | 0.44 s, 0.26 s | yes, both backends |
+| Breast cancer (455 × 30, binary) | 1.49 s, 1.21 s | 0.49 s, 0.43 s | yes, both |
+| Greenhouse (4,000 × 10, regression) | 10.1 s, 8.2 s | 3.3 s, 2.9 s | yes, both |
+| 50k regression file, its 10,000 search rows × 15 | 22.3 s, 22.6 s | 7.3 s, 7.0 s | yes, both |
+
+The two backends give different weights from each other (different summation order), but each repeats exactly. Each also gives the same bytes under Node 24 as in Edge (Penguins: `cpu` `9a3afdaa444a` in both; `wasm` `6fbacafa60d0` in both), so Vitest pins training under Node. **Chosen: `wasm`** (SIMD on, threads off): bit-identical and about 3× faster. A browser without WebAssembly SIMD falls back to `cpu`, which gives different (but again repeatable) numbers; the result's `params.backend` says which ran. Not verified: Firefox and Safari, and CPUs other than this one (WebAssembly arithmetic is specified exactly, but that is not a measurement).
+
+**Shell parity.** The TF.js weights loaded into `MLPClassifier` / `MLPRegressor` (hidden 64 → 32, ReLU) with no transpose (a Dense kernel is row-major inputs × outputs, the layout of `coefs_[i]`); `out_activation_` is `logistic` (binary, one unit), `softmax` (multiclass) or `identity` (regression, with the target's scale folded into the last layer). Largest difference on the first 500 rows: probabilities 5.1e-8 to 1.3e-7 (limit 1e-5); regression 3.8e-7 to 1.1e-4 in target units (limit 1e-5 × the target's std: 1.4e-5 greenhouse, 1.4e-3 on the 50k file). In the app (`shellMaxDiff`): Penguins 1.3e-7, breast cancer 9.1e-8, greenhouse 5.3e-7, 50k file 6.7e-5.
+
+**Cost in the app** (whole network: 5 folds plus the final fit, 90 s budget, default families first):
+
+| Data | Network time | Whole search | Rank (with the 4 default families + baseline) | Same check code twice |
+|---|---|---|---|---|
+| Penguins | 2.1–2.6 s | 5.5–8.0 s | 1st (CV F1 0.992) | yes (`c3123fd9`) |
+| Breast cancer | 2.5 s | 6.8 s | 2nd, after logistic regression | – |
+| Greenhouse | 18.9–19.3 s | 26–31 s | 1st (CV RMSE 1.034) | yes (`a104819e`) |
+| 50k regression file | 40.4 s | 63.4 s | 2nd, after Ridge | – |
+
+**Bundle.** The worker chunk is 837 KB (130 KB gzipped) and the SIMD `.wasm` 425 KB (137 KB gzipped); both load only when the network is ticked and are precached for offline use (the precache grew from 2,422 to 3,913 KiB). The `cpu` fallback chunk (245 KB, 35 KB gzipped) is fetched only without SIMD. The main bundle and Python's worker contain no TF.js code.
+
+**Export.** skl2onnx's MLP converter passes the usual parity check: Penguins (69 rows), breast cancer (114 rows), greenhouse (200 rows, within 6.9e-7, limit 1.4e-4). Browser-made bundles pass `score.py --check` on desktop `.venv` (Penguins: 69 of 69, largest difference 2.2e-16; greenhouse: 200 of 200, 8.9e-16).
+
+**UI.** Dragging the 3D cloud while the network trains: 30–37 fps, against about 30 fps idle (headless Edge caps the rate, so this compares the two rather than giving the laptop's 60 fps). Offline after one load: the network trains (same code as online), exports with ONNX and tests a row.
+
+**Too good to be true.** `registerExternal` re-checks the rule with the network included. On Penguins the network's CV F1 is 0.992, above the 0.99 threshold, so with the network ticked the banner now shows on Penguins (logistic regression's 0.988 stays just under it). The rule is unchanged; runs without the network are unaffected.

@@ -3,6 +3,7 @@
 // M6b: `search` may carry `terrain`; its partials have a `kind` ("terrainStart", "trial"), a ModelResult has none.
 // M10a: `loadCsv` may carry `task`. Regression payloads carry `task: "regression"`; classification payloads
 // have no `task` field (missing means "classification"), so they are exactly as before M10.
+// M12: `matrices` and `registerExternal` (the neural network, trained in TF.js and scored by Python's copy).
 
 export type JobId = string;
 
@@ -20,7 +21,28 @@ export type Req =
   | { type: "project"; id: JobId; method: "pca" | "umap"; dims: 3 }
   | { type: "boundary"; id: JobId; modelId: string; gridSize: number }
   | { type: "predictRow"; id: JobId; modelId: string; row: Record<string, unknown> }
-  | { type: "exportOnnx"; id: JobId; modelId: string };
+  | { type: "exportOnnx"; id: JobId; modelId: string }
+  /** M12: the search's rows and folds, preprocessed, for the network (after `search`). Result: MatricesPayload. */
+  | { type: "matrices"; id: JobId; cvFolds: number; maxRows: number }
+  /**
+   * M12: a network trained in TF.js goes into its scikit-learn copy, which Python scores and keeps like any
+   * other final model. `foldPredictions`: per fold, probabilities (n×k, or n×1 for binary) or values on the
+   * fold's validation rows. `finalPredictions` (added in M12's build, beyond SPEC §4): the final network's
+   * output on the first `finalRows` search rows, so Python can check its copy (`shellMaxDiff`).
+   * Result: RegisterExternalPayload.
+   */
+  | {
+      type: "registerExternal";
+      id: JobId;
+      modelId: "mlp_tfjs";
+      family: "mlp_tfjs";
+      weights: { kernels: Float32Array[]; biases: Float32Array[]; shapes: [number, number][] };
+      foldPredictions: Float32Array[];
+      finalPredictions: Float32Array;
+      finalRows: number;
+      fitSeconds: number;
+      params: Record<string, number | string>;
+    };
 
 // Events (worker -> main)
 export type Evt =
@@ -136,8 +158,9 @@ export function taskOf(x: { task?: Task } | null | undefined): Task {
 
 // ---- Payloads (M3): model search. Python (python/fathom/search.py) returns the same keys.
 
-/** Families the search runs. `svm` is opt-in (M11); `mlp_tfjs` is in ModelFamily but not offered. */
-export type SearchFamily = Extract<ModelFamily, "logreg" | "tree" | "gboost" | "forest" | "knn" | "svm">;
+/** Families the user can pick. `svm` (M11) and `mlp_tfjs` (M12) are opt-in. `mlp_tfjs` trains in TF.js, not in
+ *  Python's `search`: the app runs it after the Python families (src/data/search.ts). */
+export type SearchFamily = Extract<ModelFamily, "logreg" | "tree" | "gboost" | "forest" | "knn" | "svm" | "mlp_tfjs">;
 
 export interface Scores {
   accuracy: number;
@@ -165,6 +188,11 @@ export interface ModelResult {
   /** M11, support vector machines only: holdout rows where `predict` differs from the class with the
    *  highest probability (Platt scaling). SVM results also carry `params.maxRows` (the row cap). */
   probaMismatch?: number;
+  /** M12, the neural network only: it was trained in TensorFlow.js (every number shown comes from its
+   *  scikit-learn copy, except the CV scores, which come from TF.js's own fold networks). */
+  engine?: "tfjs";
+  /** M12: largest |TF.js − scikit-learn copy| on up to 500 search rows (probabilities, or target units). */
+  shellMaxDiff?: number;
 }
 
 export interface SearchPayload {
@@ -225,6 +253,9 @@ export interface RegModelResult {
   holdout?: RegScores;
   fitSeconds?: number;
   errors?: RegErrorSummary;
+  /** M12: see ModelResult.engine and shellMaxDiff. */
+  engine?: "tfjs";
+  shellMaxDiff?: number;
 }
 
 export interface RegSearchPayload {
@@ -280,7 +311,9 @@ function isRegModelResult(x: Record<string, unknown>): boolean {
     optional(x.trainR2, (v) => isNum(v) && v <= 1) &&
     optional(x.overfitGap, isNum) &&
     optional(x.fitSeconds, (v) => isNum(v) && v >= 0) &&
-    optional(x.errors, (v) => isRegErrorSummary(v) && v.modelId === x.modelId);
+    optional(x.errors, (v) => isRegErrorSummary(v) && v.modelId === x.modelId) &&
+    optional(x.engine, (v) => v === "tfjs") &&
+    optional(x.shellMaxDiff, (v) => isNum(v) && v >= 0);
   if (!base) return false;
   return x.status === "done" ? isRegScores(x.cv) && isRegScores(x.holdout) && isNum(x.overfitGap) : isStr(x.note);
 }
@@ -307,7 +340,9 @@ export function isModelResult(x: unknown): x is AnyModelResult {
     optional(x.overfitGap, isNum) &&
     optional(x.fitSeconds, (v) => isNum(v) && v >= 0) &&
     optional(x.errors, (v) => isErrorSummary(v) && v.modelId === x.modelId) &&
-    optional(x.probaMismatch, isCount);
+    optional(x.probaMismatch, isCount) &&
+    optional(x.engine, (v) => v === "tfjs") &&
+    optional(x.shellMaxDiff, (v) => isNum(v) && v >= 0);
   // A finished model always has its scores; a skipped or failed one always says why.
   if (!base) return false;
   return x.status === "done" ? isScores(x.cv) && isScores(x.holdout) && isNum(x.overfitGap) : isStr(x.note);
@@ -330,6 +365,47 @@ export function isSearchPayload(x: unknown): x is AnySearchPayload {
     isStr(x.tooGood.reason) &&
     optional(x.tooGood.relatedFinding, isStr)
   );
+}
+
+// ---- Payloads (M12): the neural network's data and its registration. Python: python/fathom/mlp_shell.py.
+
+/** Row-major float32 matrices: per fold the in-fold-fitted preprocessor's train and validation rows, and the
+ *  shared preprocessor's search rows. Targets are class indices into `classes`, or (regression) the values. */
+export interface MatricesPayload {
+  task?: "regression";
+  classes?: string[];
+  nFeatures: number;
+  folds: { Xtr: Float32Array; ytr: Float32Array; Xva: Float32Array; nTr: number; nVa: number }[];
+  final: { X: Float32Array; y: Float32Array; n: number };
+  targetMean?: number;
+  targetStd?: number;
+}
+
+export function isMatricesPayload(x: unknown): x is MatricesPayload {
+  if (!isRecord(x) || !optional(x.task, (v) => v === "regression") || !isCount(x.nFeatures) || x.nFeatures < 1) return false;
+  const d = x.nFeatures;
+  const reg = x.task === "regression";
+  if (reg ? !(isNum(x.targetMean) && isNum(x.targetStd) && x.classes === undefined) : !(Array.isArray(x.classes) && x.classes.length >= 2 && x.classes.every(isStr))) return false;
+  const f32 = (a: unknown, n: number) => a instanceof Float32Array && a.length === n;
+  const fin = x.final;
+  if (!isRecord(fin) || !isCount(fin.n) || !f32(fin.X, fin.n * d) || !f32(fin.y, fin.n)) return false;
+  return (
+    Array.isArray(x.folds) &&
+    x.folds.length >= 2 &&
+    x.folds.every((f) => isRecord(f) && isCount(f.nTr) && isCount(f.nVa) && f32(f.Xtr, f.nTr * d) && f32(f.ytr, f.nTr) && f32(f.Xva, f.nVa * d))
+  );
+}
+
+/** `registerExternal`'s result: the network's leaderboard row and "too good to be true" re-checked with it. */
+export interface RegisterExternalPayload {
+  result: AnyModelResult;
+  tooGood: AnySearchPayload["tooGood"];
+}
+
+export function isRegisterExternalPayload(x: unknown): x is RegisterExternalPayload {
+  if (!isRecord(x) || !isModelResult(x.result) || x.result.family !== "mlp_tfjs" || x.result.engine !== "tfjs") return false;
+  const t = x.tooGood;
+  return isRecord(t) && typeof t.flagged === "boolean" && isStr(t.reason) && optional(t.relatedFinding, isStr);
 }
 
 // ---- Payloads (M4): projections for the 3D data cloud. Python: python/fathom/project.py.

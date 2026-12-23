@@ -19,6 +19,7 @@ import {
 } from "../data/errors";
 import { errorSentence } from "../data/boundary";
 import { fmtAmount, isSvmModel, PLATT_NOTE, SVM_SWAP_NOTE } from "../data/leaderboard";
+import EngineNote from "./EngineNote";
 import type { ErrorExplorerState } from "../scenes/useErrorExplorer";
 import type { CellValue, ErrorSummary, PredictRowPayload, RegErrorSummary, RegPredictRowPayload } from "../worker/protocol";
 import Explainer from "./Explainer";
@@ -152,6 +153,7 @@ function Explanation({ p, seen, modelLabel }: { p: PredictRowPayload; seen: bool
           : `Fathom put each column back to a typical training value (middle number or most common category), one at a time, and asked the model again. A bar is how much the chance of ${p.predicted} dropped: to the right, this value supported ${p.predicted}; to the left, it held it back. The columns work together, so this is an approximation.`}
         {isSvmModel(p.modelId) && ` ${SVM_SWAP_NOTE}`}
       </p>
+      <EngineNote modelId={p.modelId} />
       {allNoEffect(p.contributions) ? (
         <p className="notice">
           {linear
@@ -409,6 +411,7 @@ function RegExplanation({ p, seen, modelLabel, targetName }: { p: RegPredictRowP
           : `Fathom put each column back to a typical training value (middle number or most common category), one at a time, and asked the model again. A bar is how much the prediction changed, in ${targetName} units: to the right, this value raised the prediction; to the left, it lowered it. The columns work together, so this is an approximation.`}
         {isSvmModel(p.modelId) && ` ${SVM_SWAP_NOTE}`}
       </p>
+      <EngineNote modelId={p.modelId} />
       {allNoEffect(p.contributions) ? (
         <p className="notice">
           {linear

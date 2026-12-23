@@ -1,12 +1,13 @@
 // Pure helpers for the leaderboard: names, ranking, merging streamed results, and a check code.
 // Ranking mirrors python/fathom/search.py (rank_results) so live and final orders agree.
-import { taskOf, type AnyModelResult, type AnySearchPayload, type SearchFamily, type Task } from "../worker/protocol";
+import { taskOf, type AnyModelResult, type AnySearchPayload, type ModelResult, type RegModelResult, type SearchFamily, type Task } from "../worker/protocol";
 import { fnv1a } from "./checkCode";
 
-/** Run order in Python (cheapest first); also the tie-break order. */
-export const FAMILY_ORDER = ["baseline", "logreg", "tree", "gboost", "forest", "knn", "svm"] as const;
+/** Run order (cheapest first); also the tie-break order. `mlp_tfjs` (M12) runs last, after Python's families. */
+export const FAMILY_ORDER = ["baseline", "logreg", "tree", "gboost", "forest", "knn", "svm", "mlp_tfjs"] as const;
 
-export const FAMILY_CHOICES: { family: SearchFamily; label: string; defaultOn: boolean; hint: string; slowNote?: string }[] = [
+/** `note`: shown next to the choice, like `slowNote`. */
+export const FAMILY_CHOICES: { family: SearchFamily; label: string; defaultOn: boolean; hint: string; slowNote?: string; note?: string }[] = [
   { family: "logreg", label: "Logistic regression", defaultOn: true, hint: "Fast; draws straight-line boundaries." },
   { family: "tree", label: "Decision tree", defaultOn: true, hint: "Fast; a flowchart of yes/no questions." },
   { family: "gboost", label: "Gradient boosting", defaultOn: true, hint: "Many small trees, each fixing the last one's mistakes." },
@@ -19,6 +20,13 @@ export const FAMILY_CHOICES: { family: SearchFamily; label: string; defaultOn: b
     hint: "Draws smooth, curved boundaries between classes. Learns from at most 5,000 rows here.",
     slowNote: "Slow in the browser on large data",
   },
+  {
+    family: "mlp_tfjs",
+    label: "Neural network (TensorFlow.js, experimental)",
+    defaultOn: false,
+    hint: "A small network (two layers of 64 and 32 units) trained with TensorFlow.js in its own worker. Learns from at most 10,000 rows.",
+    note: "Trains on your CPU so results repeat exactly",
+  },
 ];
 
 /** M10a: the regression names of the same families (search.py REG_LABELS); the rest keep their names. */
@@ -26,6 +34,55 @@ export const REG_FAMILY_LABEL: Partial<Record<SearchFamily, { label: string; hin
   logreg: { label: "Linear regression (ridge)", hint: "Fast; fits a straight-line (flat) relationship to the numbers." },
   svm: { label: "Support vector machine (RBF)", hint: "Fits a smooth curve and ignores small misses. Learns from at most 5,000 rows here." },
 };
+
+// ---- M12: the neural network, trained in TensorFlow.js and shown through a scikit-learn copy.
+
+export const MLP_FAMILY = "mlp_tfjs" as const;
+export const MLP_LABEL = "Neural network (TensorFlow.js, experimental)";
+export const isNetworkModel = (modelId: string | null | undefined): boolean => modelId === MLP_FAMILY;
+
+/** The Tune panel's line for the network (it has no terrain). */
+export const NETWORK_NO_TUNE = "Not available for the neural network.";
+
+/** "3.8e-7" for small numbers, "0.0012" otherwise. */
+export function fmtDiff(x: number): string {
+  if (x === 0) return "0";
+  return x < 0.001 ? x.toExponential(1) : String(Number(x.toPrecision(2)));
+}
+
+/** M12: which engine produced a model's numbers; null for every model but the network. */
+export function engineNote(r: Pick<AnyModelResult, "engine" | "shellMaxDiff"> | null | undefined): string | null {
+  if (!r || r.engine !== "tfjs") return null;
+  const within = r.shellMaxDiff === undefined ? "" : ` (matches within ${fmtDiff(r.shellMaxDiff)})`;
+  return `Trained in TensorFlow.js; shown via an identical scikit-learn copy${within}.`;
+}
+
+/** The engine note for a model on the leaderboard, by its id. */
+export function engineNoteFor(modelId: string | null | undefined, results: readonly AnyModelResult[] | null | undefined): string | null {
+  if (!isNetworkModel(modelId) || !results) return null;
+  return engineNote(results.find((r) => r.modelId === modelId));
+}
+
+/** The settings shown for the network (the same as python/fathom/mlp_shell.py shown_params). */
+export function networkParams(seed: number, backend?: string): Record<string, string | number> {
+  return {
+    hidden_layers: "64, 32",
+    activation: "relu",
+    epochs: 40,
+    batch_size: 64,
+    learning_rate: 0.001,
+    l2: 0.0001,
+    ...(backend ? { backend } : {}),
+    maxRows: 10_000,
+    random_state: seed,
+  };
+}
+
+/** A network row that never trained: skipped for time, or failed. Regression rows carry `task`. */
+export function networkRow(task: Task, status: "skipped_budget" | "failed", note: string, seed: number): AnyModelResult {
+  const row = { modelId: MLP_FAMILY, family: MLP_FAMILY, label: MLP_LABEL, params: networkParams(seed), status, note, engine: "tfjs" as const };
+  return task === "regression" ? ({ task: "regression", ...row } satisfies RegModelResult) : (row satisfies ModelResult);
+}
 
 /** M11: support vector machines train on at most this many rows (SVM_MAX_ROWS in search.py). */
 export const SVM_MAX_ROWS = 5000;

@@ -53,7 +53,8 @@ describe("the SVM choice", () => {
   });
 
   it("runs last and ranks after the other families on a tie (as search.py)", () => {
-    expect(FAMILY_ORDER.at(-1)).toBe("svm");
+    // Last of Python's families; M12's network (trained in TF.js after Python's search) comes after it.
+    expect(FAMILY_ORDER.slice(-2)).toEqual(["svm", "mlp_tfjs"]);
     const tied = ["svm", "knn", "logreg"].map((f) => svmResult({ modelId: f, family: f as ModelResult["family"] }));
     expect(rankResults(tied).map((r) => r.family)).toEqual(["logreg", "knn", "svm"]);
   });

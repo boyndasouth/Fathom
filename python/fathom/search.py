@@ -71,7 +71,7 @@ LEAK_HOLDOUT_R2 = 0.90
 # M11: support vector machines train on at most this many search rows (the UI shows the cap).
 SVM_MAX_ROWS = 5_000
 
-# Run order: cheapest first. `svm` (M11) is opt-in and runs last; `mlp_tfjs` is not offered.
+# Run order: cheapest first. `svm` (M11) is opt-in and runs last. `mlp_tfjs` (M12) trains in TF.js, not here.
 FAMILY_ORDER = ["baseline", "logreg", "tree", "gboost", "forest", "knn", "svm"]
 OFFERED = set(FAMILY_ORDER) - {"baseline"}
 LABELS = {
@@ -93,7 +93,7 @@ REG_LABELS = {
     "svm": "Support vector machine (RBF)",
 }
 NOT_OFFERED = {
-    "mlp_tfjs": "Not offered: the neural network was cut from this version of Fathom.",
+    "mlp_tfjs": "The neural network trains in TensorFlow.js, not in this search (the app runs it after the other models).",
 }
 
 Progress = Callable[..., None]

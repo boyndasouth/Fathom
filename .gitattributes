@@ -1,0 +1,7 @@
+# Files that tests, check codes or the served site compare byte for byte: keep LF line endings on every
+# checkout, also on Windows with core.autocrlf=true (M12). Everything else follows git's defaults.
+public/samples/** text eol=lf
+tests/fixtures/** text eol=lf
+*.png binary
+*.wasm binary
+*.onnx binary

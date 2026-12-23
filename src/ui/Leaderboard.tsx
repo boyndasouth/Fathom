@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   BUDGET,
+  engineNote,
   FAMILY_CHOICES,
   familyChoices,
   FOLD_CHOICES,
@@ -27,14 +28,17 @@ function ElapsedTimer({ since }: { since: number }) {
   return <span className="elapsed">{((now - since) / 1000).toFixed(1)} s</span>;
 }
 
-/** M11: a support vector machine's row cap (when it applied) and, for classification, how its probabilities are made. */
+/** M11: a support vector machine's row cap (when it applied) and, for classification, how its probabilities are made.
+ *  M12: which engine made the neural network's numbers. */
 function ModelNotes({ r, rows, holdout }: { r: AnyModelResult; rows: number | null; holdout: number | null }) {
   const cap = rowCapNote(r, rows);
   const platt = r.task !== "regression" && r.family === "svm";
   const mismatch = r.task !== "regression" ? probaMismatchNote(r.probaMismatch, holdout) : null;
-  if (!cap && !platt) return null;
+  const engine = engineNote(r);
+  if (!cap && !platt && !engine) return null;
   return (
     <>
+      {engine && <div className="hint engine-note">{engine} Its cross-validation scores come from TensorFlow.js itself.</div>}
       {cap && <div className="hint row-cap-note">{cap}.</div>}
       {platt && (
         <div className="hint platt-note">
@@ -304,6 +308,7 @@ export default function Leaderboard() {
           <label key={c.family} title={c.hint}>
             <input type="checkbox" checked={chosen.has(c.family)} onChange={() => toggle(c.family)} /> {c.label}
             {c.slowNote && <span className="hint slow-note"> ({c.slowNote})</span>}
+            {c.note && <span className="hint family-note"> ({c.note})</span>}
           </label>
         ))}
         <div className="search-row">

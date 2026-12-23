@@ -12,6 +12,7 @@ import { loadOnnx, ORT_VERSION, type OnnxModel } from "../data/onnxRun";
 import { isRegOutputs } from "../data/onnxFeeds";
 import { percentileText } from "../data/errors";
 import { fmtAmount, isSvmModel, PLATT_NOTE } from "../data/leaderboard";
+import EngineNote from "./EngineNote";
 import {
   applyStats,
   buildMediansSql,
@@ -301,6 +302,7 @@ function TestRow({ model, bundle }: { model: AnyModelResult; bundle: ExportPaylo
             </table>
           )}
           {result.proba && isSvmModel(result.modelId) && <p className="hint platt-note">{PLATT_NOTE}</p>}
+          <EngineNote modelId={result.modelId} />
           <p className="hint">
             Your row is the ★ star in the 3D view (“Explore your data”, PCA view), in the colour of its predicted{" "}
             {result.value !== undefined ? "value on the colour scale" : "class"}. Its place there is a squeezed 3D picture of all its columns, like
@@ -384,6 +386,7 @@ function Exporter({ models }: { models: AnyModelResult[] }) {
         </button>
         {blocked && <span className="hint">{blocked}</span>}
       </div>
+      <EngineNote modelId={model.modelId} />
       {job.kind === "running" && (
         <div className="preflight-progress" role="status" aria-live="polite">
           <progress max={100} value={job.pct} /> {job.stage}…

@@ -1,7 +1,7 @@
 // M6b "Tune": try a grid of settings for one model family and watch the cross-validated score fill
 // in as a 3D terrain. The 3D code is loaded only when a tune starts.
 import { lazy, Suspense, useEffect, useState } from "react";
-import { fmtAmount } from "../data/leaderboard";
+import { fmtAmount, isNetworkModel, NETWORK_NO_TUNE } from "../data/leaderboard";
 import { optimisticNote, settingsText, skippedNote, terrainCheckCode, terrainScoreLabel, trialNums } from "../data/terrain";
 import { runTune, TUNE_BUDGET } from "../data/tune";
 import { pythonBusy, useStore } from "../state/store";
@@ -70,6 +70,9 @@ export default function TunePanel() {
         ground is a better score
         {scoreLabel === "R²" ? " (height = R², because this is regression)" : ""}. Held-out rows are never used.
       </p>
+      {search.kind === "done" && search.payload.results.some((r) => isNetworkModel(r.modelId)) && (
+        <p className="hint network-no-tune">Neural network (TensorFlow.js): {NETWORK_NO_TUNE}</p>
+      )}
       {family === "svm" && (
         <p className="hint svm-axes">
           Support vector machine: C is how hard it tries to fit every training row; gamma is how far one row&apos;s influence reaches (bigger = more

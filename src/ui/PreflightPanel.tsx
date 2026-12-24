@@ -2,6 +2,8 @@ import { runChecks } from "../data/checks";
 import { MAX_CLASSES } from "../data/profile";
 import { useStore } from "../state/store";
 import type { ColumnPlan, Finding, Severity } from "../worker/protocol";
+import RunDetails from "./RunDetails";
+import { findingsSummary } from "./summary";
 
 const GROUPS: { severity: Severity; label: string; blurb: string }[] = [
   { severity: "high", label: "High", blurb: "Fix these before trusting any model trained on this data." },
@@ -89,7 +91,6 @@ export default function PreflightPanel() {
 
   return (
     <section className="preflight">
-      <h2>Pre-flight checks</h2>
       <p className="hint">
         {task === "regression"
           ? "Before training, Fathom looks for common mistakes: a column that gives away the answer, duplicate rows, ID columns, a target with a long tail or extreme values, and test rows that also appear in training. Nothing is changed; you get suggestions."
@@ -130,30 +131,33 @@ export default function PreflightPanel() {
               perfect.
             </p>
           ) : (
-            GROUPS.map((g) => {
-              const items = pf.payload.findings.filter((f) => f.severity === g.severity);
-              if (items.length === 0) return null;
-              return (
-                <div key={g.severity} className={`finding-group group-${g.severity}`}>
-                  <h3>
-                    {g.label} ({items.length})
-                  </h3>
-                  <p className="hint">{g.blurb}</p>
-                  <ul>
-                    {items.map((f, i) => (
-                      <FindingCard key={`${f.check}-${i}`} f={f} />
-                    ))}
-                  </ul>
-                </div>
-              );
-            })
+            <>
+              <p className="findings-summary">{findingsSummary(pf.payload.findings)}</p>
+              {GROUPS.map((g) => {
+                const items = pf.payload.findings.filter((f) => f.severity === g.severity);
+                if (items.length === 0) return null;
+                return (
+                  <div key={g.severity} className={`finding-group group-${g.severity}`}>
+                    <h3>
+                      {g.label} ({items.length})
+                    </h3>
+                    <p className="hint">{g.blurb}</p>
+                    <ul>
+                      {items.map((f, i) => (
+                        <FindingCard key={`${f.check}-${i}`} f={f} />
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
+            </>
           )}
           <ColumnReport columns={pf.payload.columns} target={target} />
-          <p className="timing">
+          <RunDetails>
             Checked {pf.payload.rows.toLocaleString("en-US")} rows{pf.sampled ? " (the sample)" : ""} in{" "}
             {(pf.payload.ms / 1000).toFixed(1)} s · seed {seed} · result check code {pf.checkCode} (the same data and
             seed always give the same code)
-          </p>
+          </RunDetails>
         </div>
       )}
     </section>

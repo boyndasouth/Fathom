@@ -225,7 +225,7 @@ function TestRow({ model, bundle }: { model: AnyModelResult; bundle: ExportPaylo
         <button type="button" onClick={() => setValues(form.typical)}>
           Fill with typical values
         </button>
-        {!selectedRow && <span className="hint">Click a dot in “Explore your data” to copy its values here.</span>}
+        {!selectedRow && <span className="hint">Click a dot in the 3D view (Explore) to copy its values here.</span>}
       </div>
       <div className="test-form">
         {form.fields.map((f) => {
@@ -304,7 +304,7 @@ function TestRow({ model, bundle }: { model: AnyModelResult; bundle: ExportPaylo
           {result.proba && isSvmModel(result.modelId) && <p className="hint platt-note">{PLATT_NOTE}</p>}
           <EngineNote modelId={result.modelId} />
           <p className="hint">
-            Your row is the ★ star in the 3D view (“Explore your data”, PCA view), in the colour of its predicted{" "}
+            Your row is the ★ star in the 3D view (Explore, PCA view), in the colour of its predicted{" "}
             {result.value !== undefined ? "value on the colour scale" : "class"}. Its place there is a squeezed 3D picture of all its columns, like
             every other dot.
           </p>

@@ -36,6 +36,7 @@ import { mistakeList, neighbourPoints, pointFor, regMistakeList, rowIndexMap } f
 import { useStore } from "../state/store";
 import { maxDistance } from "../data/sonar";
 import ErrorPanel, { RegErrorPanel } from "../ui/ErrorPanel";
+import RunDetails from "../ui/RunDetails";
 import { useTour } from "../ui/tourState";
 import Sonar from "./Sonar";
 import { createSonarUniforms, withSonar, type SonarUniforms } from "./sonarShader";
@@ -874,10 +875,10 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
         {view === "umap" && webgl && umap.kind === "idle" && umapBlocked && <p className="hint">{umapBlocked} Showing the PCA view meanwhile.</p>}
         {view === "umap" && umap.kind === "error" && <p className="error">The UMAP view failed: {umap.message}</p>}
         <BoundaryControls b={b} unavailable={boundaryOff} wrongCount={wrong.length} points={count} regression={reg !== null} />
-        <p className="timing">
+        <RunDetails>
           {count.toLocaleString("en-US")} points · seed {seed} · cloud check code {checkCode} (the same data and seed
           always give the same code)
-        </p>
+        </RunDetails>
         {(sampleNote || appSampled) && (
           <p className="hint sample-note">
             {sampleNote}

@@ -55,9 +55,6 @@ main { max-width: 1040px; min-width: 0; padding: 40px 0 96px; }
 h1, h2, h3 { line-height: 1.2; }
 h1 { margin: 0; font-size: 2.2rem; }
 .tagline { margin-top: 4px; color: var(--ink-dim); }
-.status { font-family: var(--font-mono); font-size: 0.85rem; padding: 12px 16px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); }
-.status-ready { border-color: rgba(79, 209, 165, 0.45); }
-.status-error { border-color: rgba(255, 122, 107, 0.55); }
 .stage { color: var(--ink-dim); }
 a { color: var(--accent); }
 button { font: inherit; padding: 6px 14px; margin-right: 8px; cursor: pointer; color: var(--ink); background: var(--wash); border: 1px solid var(--line-strong); border-radius: 8px; transition: background 0.15s, box-shadow 0.15s, border-color 0.15s; }
@@ -104,8 +101,6 @@ tr.is-target { background: rgba(94, 200, 229, 0.1); }
 .badge { font-size: 0.7rem; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 
 /* M2: pre-flight checks */
-.status-stalled { background: rgba(220, 160, 30, 0.18); }
-.status-stalled button { margin: 0 8px; }
 .preflight { margin: 24px 0; }
 .preflight > button { margin: 8px 8px 8px 0; }
 .preflight-progress { margin: 8px 0; display: flex; align-items: center; gap: 8px; }
@@ -294,7 +289,6 @@ table.confusion caption { caption-side: top; text-align: left; padding-bottom: 4
 .load-done { opacity: 0.75; }
 .load-current { font-weight: 700; }
 .load-waiting { opacity: 0.5; }
-.status > p { margin: 0 0 4px; }
 .explainer { margin: 4px 0 8px; }
 .explainer button.link { padding: 0; border: 0; background: transparent; color: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
 .explainer-body { margin-top: 6px; padding: 8px 12px; border-left: 3px solid rgba(94, 200, 229, 0.7); background: rgba(127, 127, 127, 0.08); border-radius: 4px; }
@@ -328,7 +322,7 @@ table.confusion caption { caption-side: top; text-align: left; padding-bottom: 4
 .zone-locked .zone-title, .zone-locked .zone-line { opacity: 0.6; }
 
 /* Every panel is a card floating in the water. */
-.zone-body > section, .zone-body > .status, .seabed > section { margin: 16px 0; padding: 20px 24px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.zone-body > section, .seabed > section { margin: 16px 0; padding: 20px 24px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
 .zone-body > section > h2:first-child, .seabed > section > h2:first-child { margin-top: 0; }
 .zone-body h2 { font-size: 1.15rem; font-weight: 650; }
 .zone-body > section.explore-panel { padding: 20px; }
@@ -338,7 +332,7 @@ table.confusion caption { caption-side: top; text-align: left; padding-bottom: 4
 
 .notice, .error, .finding, .explainer-body, .test-result, .offline-status { color: var(--ink); }
 .error { background: rgba(255, 122, 107, 0.12); border: 1px solid rgba(255, 122, 107, 0.4); }
-span.error, .status .error { background: none; border: 0; padding: 0; color: #ff9d92; }
+span.error { background: none; border: 0; padding: 0; color: #ff9d92; }
 .notice { background: var(--wash); border: 1px solid var(--line); }
 .notice-warn { background: rgba(240, 180, 41, 0.1); border-color: rgba(240, 180, 41, 0.4); }
 .notice-ok, .task-ok, .offline-python_cached, .offline-fully_cached { background: rgba(79, 209, 165, 0.1); }
@@ -383,7 +377,7 @@ button.gauge-btn:hover:not(:disabled) { background: none; color: var(--ink); }
   .gauge-label, .gauge-f { display: none; }
   .gauge-here .gauge-label { display: inline; flex: none; font-size: 0.8rem; }
   .zone { scroll-margin-top: 56px; }
-  .zone-body > section, .zone-body > .status { padding: 16px; }
+  .zone-body > section { padding: 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -406,3 +400,25 @@ button.gauge-btn:hover:not(:disabled) { background: none; color: var(--ink); }
   .cloud-full .cloud-row { top: 10px; bottom: 180px; width: min(300px, calc(100% - 20px)); }
   .cloud-full .cloud-legend { max-width: 45%; }
 }
+
+/* M13a: declutter. Engine pill, "Run details", summaries, advanced settings. */
+.engine-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 12px; }
+.engine-pill { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 4px 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--card); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.engine-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-dim); }
+.engine-ready .engine-pill::before { background: var(--ok); }
+.engine-problem .engine-pill { border-color: var(--danger); }
+.engine-problem .engine-pill::before { background: var(--danger); }
+.engine-details { flex-basis: 100%; padding: 12px 16px; font-size: 0.9rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.engine-details p { margin: 0 0 4px; }
+.engine-details .error { background: none; border: 0; padding: 0; color: #ff9d92; }
+.run-details { margin: 10px 0 0; font-size: 0.8rem; color: var(--ink-dim); }
+.run-details summary, .advanced summary { cursor: pointer; width: fit-content; }
+.run-details .timing { margin: 4px 0 0; opacity: 1; overflow-wrap: anywhere; }
+.result-summary { font-size: 1.05rem; }
+.findings-summary { margin: 14px 0 0; font-size: 1.05rem; font-weight: 650; }
+.advanced { margin: 6px 0 2px; }
+.extra-models { margin: 8px 0; }
+.zone-body > section > .hint:first-child { margin-top: 0; }
+/* Long model or column names in a menu must not widen the page on a phone. */
+.zone-body label { max-width: 100%; min-width: 0; }
+.zone-body select { max-width: 100%; min-width: 0; }

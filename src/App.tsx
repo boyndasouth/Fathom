@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { getDb } from "./data/duckdb";
 import { useStore } from "./state/store";
 import ColumnTable from "./ui/ColumnTable";
@@ -13,10 +13,9 @@ import SizeWarning from "./ui/SizeWarning";
 import TargetPicker from "./ui/TargetPicker";
 import { startPython, stopPython } from "./worker/client";
 import { devFail } from "./data/devFlags";
-import { useOffline } from "./offline/offline";
-import LoadingPanel from "./ui/LoadingPanel";
+import EngineStatus from "./ui/EngineStatus";
 import Tour, { TourButton } from "./ui/Tour";
-import { capabilityProblem, duckdbError, joinText, pythonError } from "./ui/errorText";
+import { capabilityProblem, joinText } from "./ui/errorText";
 import DepthGauge from "./ui/DepthGauge";
 import DepthZone from "./ui/DepthZone";
 
@@ -27,12 +26,8 @@ const CAPABILITY = capabilityProblem({
 });
 
 export default function App() {
-  const status = useStore((s) => s.workerStatus);
-  const dbStatus = useStore((s) => s.dbStatus);
   const busy = useStore((s) => s.busy);
   const error = useStore((s) => s.error);
-  const [elapsed, setElapsed] = useState(0);
-  const cached = useOffline((s) => s.status !== "not_cached");
 
   // Python worker: start once per mount, terminate on unmount (StrictMode mounts twice in dev).
   // It warms up in the background while the user reads the profile. A watchdog offers
@@ -57,14 +52,6 @@ export default function App() {
     );
   }, []);
 
-  // Elapsed-seconds timer while Python loads. If this keeps ticking, the UI is not blocked.
-  useEffect(() => {
-    if (status.kind !== "loading") return;
-    const start = performance.now();
-    const t = setInterval(() => setElapsed((performance.now() - start) / 1000), 100);
-    return () => clearInterval(t);
-  }, [status.kind]);
-
   return (
     <div className="dive">
       <DepthGauge />
@@ -83,45 +70,7 @@ export default function App() {
               {joinText(CAPABILITY)}
             </p>
           ) : (
-            <div className={`status status-${status.kind}`} role="status" aria-live="polite">
-              {status.kind === "loading" && (
-                <LoadingPanel stage={status.stage} pct={status.pct ?? 0} elapsed={elapsed} />
-              )}
-              {status.kind === "ready" && (
-                <p>
-                  Python ready (Pyodide {status.pyodideVersion}, scikit-learn {status.sklearnVersion}) in{" "}
-                  {elapsed.toFixed(1)} s
-                </p>
-              )}
-              {status.kind === "error" && (
-                <p className="error">
-                  {joinText(
-                    pythonError(status.message, {
-                      online: navigator.onLine && devFail() !== "offline",
-                      cached,
-                      loading: true,
-                    }),
-                  )}{" "}
-                  <button type="button" onClick={() => location.reload()}>
-                    Reload
-                  </button>
-                </p>
-              )}
-              {status.kind === "stalled" && (
-                <p>
-                  Python is taking too long to load. This is usually a slow download.{" "}
-                  <button type="button" onClick={() => startPython()}>
-                    Try again
-                  </button>
-                  <span className="stage">Reloading the page also works.</span>
-                </p>
-              )}
-              <p className="stage">
-                {dbStatus.kind === "loading" && "Table engine (DuckDB) loading…"}
-                {dbStatus.kind === "ready" && "Table engine (DuckDB) ready"}
-                {dbStatus.kind === "error" && <span className="error">{joinText(duckdbError(dbStatus.message))}</span>}
-              </p>
-            </div>
+            <EngineStatus />
           )}
 
           <Dropzone />

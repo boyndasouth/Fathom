@@ -271,6 +271,8 @@ Makes the next action obvious on every stage; keeps "the dive". Displaces no v1 
 
 **Acceptance (M13b):** the M13a checks still hold; no metric or explanation is lost, only moved; column explanations work by touch and keyboard; switching Explore tabs loses no loaded view, boundary or explanation.
 
+*As built (M13a, branch `m13a-declutter`):* new `src/ui/RunDetails.tsx`, `EngineStatus.tsx`, `ResultSummary.tsx` and `summary.ts` (pure, tested in `tests/summary.test.ts`). The checks, leaderboard and cloud check codes match `main` on all three samples. The summary turns to a caution when the baseline wins, the test score is no better than the baseline's, the top model overfits, a score is missing, or the results look too good to be true. Two small additions: while loading on a first visit, "First visit downloads about 90 MB" stays visible next to the pill, and long names in menus no longer widen the page at 380 px. The large-file notice keeps its seed and sample check code in view, because it is a sampling note.
+
 ## 6. Cut list (drop in this order if behind)
 1. TF.js neural net (`mlp_tfjs`).
 2. Hyperparameter terrain.

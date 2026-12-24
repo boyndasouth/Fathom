@@ -16,6 +16,9 @@ import {
 import { runSearch } from "../data/search";
 import { useStore } from "../state/store";
 import type { AnyModelResult, AnySearchPayload, ModelResult, RegModelResult, SearchFamily, Task } from "../worker/protocol";
+import ResultSummary from "./ResultSummary";
+import RunDetails from "./RunDetails";
+import { advancedSummary } from "./summary";
 
 const fmt = (x: number | null | undefined, digits = 3) => (x === null || x === undefined ? "–" : x.toFixed(digits));
 
@@ -263,7 +266,6 @@ export default function Leaderboard() {
   if (pf.kind === "idle" || pf.kind === "running") {
     return (
       <section className="leaderboard-panel">
-        <h2>Train and compare models</h2>
         <p className="hint">Run “Check my data” first; training uses the data and plan from those checks.</p>
       </section>
     );
@@ -286,6 +288,15 @@ export default function Leaderboard() {
       else next.add(f);
       return next;
     });
+  // M13a: the default models stay in view; the opt-in ones, folds and budget sit under "Advanced settings".
+  const extras = choices.filter((c) => !c.defaultOn);
+  const choice = (c: (typeof choices)[number]) => (
+    <label key={c.family} title={c.hint}>
+      <input type="checkbox" checked={chosen.has(c.family)} onChange={() => toggle(c.family)} /> {c.label}
+      {c.slowNote && <span className="hint slow-note"> ({c.slowNote})</span>}
+      {c.note && <span className="hint family-note"> ({c.note})</span>}
+    </label>
+  );
   const start = () => {
     const models = FAMILY_CHOICES.map((c) => c.family).filter((f) => chosen.has(f));
     void runSearch(models, folds, budget);
@@ -293,7 +304,6 @@ export default function Leaderboard() {
 
   return (
     <section className="leaderboard-panel">
-      <h2>Train and compare models</h2>
       <p className="hint">
         Each model is trained several times on different parts of the data and tested on the part it didn't see
         (cross-validation).{" "}
@@ -304,13 +314,15 @@ export default function Leaderboard() {
       </p>
       <fieldset className="search-options" disabled={running}>
         <legend>Models</legend>
-        {choices.map((c) => (
-          <label key={c.family} title={c.hint}>
-            <input type="checkbox" checked={chosen.has(c.family)} onChange={() => toggle(c.family)} /> {c.label}
-            {c.slowNote && <span className="hint slow-note"> ({c.slowNote})</span>}
-            {c.note && <span className="hint family-note"> ({c.note})</span>}
-          </label>
-        ))}
+        {choices.filter((c) => c.defaultOn).map(choice)}
+        <details className="advanced">
+          <summary>
+            Advanced settings <span className="hint">({advancedSummary(folds, budget, extras.filter((c) => chosen.has(c.family)).length)})</span>
+          </summary>
+          <div className="extra-models">
+            More models (off unless ticked): <br />
+            {extras.map(choice)}
+          </div>
         <div className="search-row">
           <label>
             Folds{" "}
@@ -336,6 +348,7 @@ export default function Leaderboard() {
           </label>
         </div>
         <p className="hint">Models that would go past the time budget are skipped, with a note saying so.</p>
+        </details>
       </fieldset>
       <button type="button" className="primary" disabled={blocked !== null || running} onClick={start}>
         {search.kind === "done" ? "Train again" : "Train models"}
@@ -361,6 +374,7 @@ export default function Leaderboard() {
       {search.kind === "done" && (
         <>
           <TooGoodBanner tooGood={search.payload.tooGood} />
+          <ResultSummary payload={search.payload} target={target} />
           <AnyResultsTable
             results={search.payload.results}
             folds={search.payload.cvFolds}
@@ -369,12 +383,12 @@ export default function Leaderboard() {
             task={search.payload.task ?? "classification"}
             target={target}
           />
-          <p className="timing">
+          <RunDetails>
             Searched {search.payload.searchRows.toLocaleString("en-US")} training rows; tested on{" "}
             {search.payload.holdoutRows.toLocaleString("en-US")} rows kept aside · {search.payload.seconds.toFixed(1)} s ·
             seed {seed} · result check code {search.checkCode} (the same data and seed give the same code, unless the
             time budget skipped a model)
-          </p>
+          </RunDetails>
         </>
       )}
     </section>

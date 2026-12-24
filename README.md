@@ -17,7 +17,7 @@ Fathom is a machine-learning workbench for tables that runs entirely in your bro
 
 **Number targets (regression).** Pick a number column to predict (or switch "Treat as" to numbers) and every stage works for it: the checks look at the target's spread instead of rare classes; Ridge, tree, forest, gradient boosting and nearest-neighbour regressors (and a support vector machine, off by default) are ranked by cross-validated RMSE (with R² and MAE) against an "always guess the average" baseline; the 3D cloud is coloured on a colour-blind-safe scale with a range filter; a prediction surface replaces the decision boundaries, and the rows with the largest errors glow; the error explorer talks in the target's own units and adds a predicted-vs-actual chart; the terrain's height is R²; and the download writes a `prediction` column. The made-up "Greenhouse yield" sample tries it out.
 
-The same CSV and the same seed always give the same results. The checks, the leaderboard, the 3D view and the terrain each show a short check code you can compare between runs.
+The same CSV and the same seed always give the same results. The checks, the leaderboard, the 3D view and the terrain each show a short check code (under "Run details") you can compare between runs.
 
 ## Privacy
 

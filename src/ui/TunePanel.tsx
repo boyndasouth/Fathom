@@ -7,6 +7,7 @@ import { runTune, TUNE_BUDGET } from "../data/tune";
 import { pythonBusy, useStore } from "../state/store";
 import { TUNE_FAMILIES, type TuneFamily } from "../worker/protocol";
 import Explainer from "./Explainer";
+import RunDetails from "./RunDetails";
 
 const Terrain = lazy(() => import("../scenes/Terrain"));
 
@@ -135,9 +136,6 @@ export default function TunePanel() {
             cross-validation).
             {skippedNote(done.skipped) && <strong> {skippedNote(done.skipped)}.</strong>}
           </p>
-          <p className="timing">
-            Terrain check code {terrainCheckCode(done)} (the same data and seed give the same code when every setting finishes)
-          </p>
           {bestTrial && done.tuned && (
             <>
               <p>
@@ -179,6 +177,9 @@ export default function TunePanel() {
               )}
             </>
           )}
+          <RunDetails>
+            Terrain check code {terrainCheckCode(done)} (the same data and seed give the same code when every setting finishes)
+          </RunDetails>
         </div>
       )}
     </section>

@@ -58,7 +58,7 @@ export function pythonError(raw: string, ctx: { online: boolean; cached: boolean
 
 export const OFFLINE_NOT_CACHED: ErrorText = {
   message: "You're offline, and Fathom isn't stored on this device yet.",
-  next: "Connect to the internet once and keep this tab open until \"Python ready\" shows; after that Fathom works offline.",
+  next: "Connect to the internet once and keep this tab open until \"Ready\" shows; after that Fathom works offline.",
 };
 
 export function duckdbError(raw: string): ErrorText {

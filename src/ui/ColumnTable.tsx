@@ -1,5 +1,6 @@
 import type { ColumnProfile, ColumnType } from "../data/profile";
 import { useStore } from "../state/store";
+import RunDetails from "./RunDetails";
 
 const TYPE_LABEL: Record<ColumnType, string> = {
   number: "Number",
@@ -53,10 +54,6 @@ export default function ColumnTable() {
         )}{" "}
         × {profile.columns.length} columns <span className="filename">{file.name}</span>
       </h2>
-      <p className="timing">
-        Opened and profiled in {(file.loadMs / 1000).toFixed(2)} s · last profile took{" "}
-        {(profile.ms / 1000).toFixed(2)} s
-      </p>
       <div className="table-wrap">
         <table className="columns">
           <thead>
@@ -77,6 +74,9 @@ export default function ColumnTable() {
           </tbody>
         </table>
       </div>
+      <RunDetails>
+        Opened and profiled in {(file.loadMs / 1000).toFixed(2)} s · last profile took {(profile.ms / 1000).toFixed(2)} s
+      </RunDetails>
     </section>
   );
 }

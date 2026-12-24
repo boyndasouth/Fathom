@@ -146,7 +146,6 @@ export default function ExplorePanel() {
   if (pf.kind !== "done") return null;
   return (
     <section className="explore-panel">
-      <h2>Explore your data</h2>
       <p className="hint">
         Every dot is one of your rows, coloured by its {pf.task === "regression" ? "target value (dark blue is low, yellow is high)" : "target class"}.
         Drag to turn the view, scroll to zoom, hover a dot to see what it is, and click it to see the whole row.

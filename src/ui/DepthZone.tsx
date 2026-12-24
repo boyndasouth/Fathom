@@ -2,6 +2,7 @@
 // says what to do first and hides its panels.
 import type { ReactNode } from "react";
 import { DEPTH_ZONES, lockedText, metres, zoneDomId, type ZoneId } from "./depth";
+import NextButton from "./NextButton";
 import { useDepthProgress } from "./useDepthProgress";
 
 export default function DepthZone({ id, children }: { id: ZoneId; children: ReactNode }) {
@@ -20,12 +21,13 @@ export default function DepthZone({ id, children }: { id: ZoneId; children: Reac
         <span className="zone-depth">
           {zone.fathoms === 0 ? "0 fathoms · surface" : `${zone.fathoms} fathoms · ${metres(zone.fathoms)} m`}
         </span>
-        <h2 id={headId} className="zone-title">
+        <h2 id={headId} className="zone-title" tabIndex={-1}>
           {zone.title}
         </h2>
         <p className="zone-line">{zone.line}</p>
       </header>
       {locked ? <p className="zone-lock">{locked}</p> : <div className="zone-body">{children}</div>}
+      <NextButton from={id} />
     </section>
   );
 }

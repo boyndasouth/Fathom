@@ -23,6 +23,7 @@ import EngineNote from "./EngineNote";
 import type { ErrorExplorerState } from "../scenes/useErrorExplorer";
 import type { CellValue, ErrorSummary, PredictRowPayload, RegErrorSummary, RegPredictRowPayload } from "../worker/protocol";
 import Explainer from "./Explainer";
+import InfoTip from "./InfoTip";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 const show = (v: CellValue | undefined) => (v === null || v === undefined ? "(missing)" : typeof v === "number" ? String(Number(v.toPrecision(6))) : v);
@@ -53,23 +54,32 @@ function SignedBars({ items, positiveHint, negativeHint, format = (v) => v.toFix
 }) {
   const shares = barShares(items);
   return (
-    <ul className="signed-bars">
-      {items.map((c, i) => (
-        <li key={c.column} title={c.effect >= 0 ? positiveHint : negativeHint}>
-          <span className="bar-label">
-            {c.column}
-            {"value" in c && <span className="hint"> = {show(c.value)}</span>}
-          </span>
-          <span className="bar-track">
-            <span className={c.effect >= 0 ? "bar bar-pos" : "bar bar-neg"} style={{ width: `${(shares[i] * 50).toFixed(1)}%` }} />
-          </span>
-          <span className="bar-value">
-            {c.effect >= 0 ? "+" : "−"}
-            {format(Math.abs(c.effect))}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <>
+      <p className="hint bars-key">
+        What the colours mean{" "}
+        <InfoTip label="What the colours mean">
+          <div>Blue, to the right (+): {positiveHint}</div>
+          <div>Orange, to the left (−): {negativeHint}</div>
+        </InfoTip>
+      </p>
+      <ul className="signed-bars">
+        {items.map((c, i) => (
+          <li key={c.column}>
+            <span className="bar-label">
+              {c.column}
+              {"value" in c && <span className="hint"> = {show(c.value)}</span>}
+            </span>
+            <span className="bar-track">
+              <span className={c.effect >= 0 ? "bar bar-pos" : "bar bar-neg"} style={{ width: `${(shares[i] * 50).toFixed(1)}%` }} />
+            </span>
+            <span className="bar-value">
+              {c.effect >= 0 ? "+" : "−"}
+              {format(Math.abs(c.effect))}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -250,7 +260,7 @@ export default function ErrorPanel({ explorer, list, errors, modelId, labelOf, b
       <h3>Error explorer{modelId && `: ${modelLabel}`}</h3>
       <Explainer scene="errors" />
       <p className="hint">
-        Click a glowing point in the 3D view (turn on decision boundaries) or a row below. Explanations use all your columns, not the 3D picture.
+        Click a row below, or a glowing point in the 3D view (tick “Mark its mistakes” first). Explanations use all your columns, not the 3D picture.
         Pick the model with the Model menu above.
       </p>
       {explorer.blocked && <p className="hint">{explorer.blocked}</p>}
@@ -276,7 +286,7 @@ export default function ErrorPanel({ explorer, list, errors, modelId, labelOf, b
           )}
           <h4>Seen during training</h4>
           {!boundaryOn || list.trainTotal === null ? (
-            <p className="hint">Turn on decision boundaries to also list the drawn training rows this model gets wrong.</p>
+            <p className="hint">Tick “Mark its mistakes in the 3D view” to also list the drawn training rows this model gets wrong.</p>
           ) : list.trainTotal === 0 ? (
             <p className="hint">No drawn training row is wrong.</p>
           ) : (
@@ -589,7 +599,7 @@ export function RegErrorPanel({ explorer, list, errors, modelId, labelOf, surfac
       <h3>Error explorer{modelId && `: ${modelLabel}`}</h3>
       <Explainer scene="errors" />
       <p className="hint">
-        Click a glowing point in the 3D view (turn on the prediction surface) or a row below. Errors are in {targetName} units, and explanations use all
+        Click a row below, or a glowing point in the 3D view (tick “Mark its largest errors” first). Errors are in {targetName} units, and explanations use all
         your columns, not the 3D picture. Pick the model with the Model menu above.
       </p>
       {explorer.blocked && <p className="hint">{explorer.blocked}</p>}
@@ -612,7 +622,7 @@ export function RegErrorPanel({ explorer, list, errors, modelId, labelOf, surfac
           )}
           <h4>Seen during training</h4>
           {!surfaceOn || list.trainTotal === null ? (
-            <p className="hint">Turn on the prediction surface to also list the drawn training rows with the largest errors.</p>
+            <p className="hint">Tick “Mark its largest errors in the 3D view” to also list the drawn training rows with the largest errors.</p>
           ) : (
             <>
               <p className="hint">

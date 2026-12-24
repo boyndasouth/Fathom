@@ -1,7 +1,7 @@
-import { isIdLike, MAX_CLASSES } from "../data/profile";
-import { fewValuesWarning } from "../data/task";
+import { isIdLike } from "../data/profile";
 import { useStore } from "../state/store";
 import type { Task } from "../worker/protocol";
+import TargetWarnings from "./TargetWarnings";
 
 export default function TargetPicker() {
   const profile = useStore((s) => s.profile);
@@ -43,7 +43,7 @@ export default function TargetPicker() {
               ["regression", "numbers (regression)", "Predict an amount on a scale, like a price or a temperature."],
             ] as [Task, string, string][]
           ).map(([value, label, hint]) => (
-            <label key={value} title={hint}>
+            <label key={value}>
               <input type="radio" name="task" value={value} checked={task === value} onChange={() => setTask(value)} /> {label}
               <span className="hint"> {hint}</span>
             </label>
@@ -54,9 +54,6 @@ export default function TargetPicker() {
         <p className="task task-ok">
           Task: <strong>classification</strong>. Fathom will learn to sort rows into{" "}
           {col.unique.toLocaleString("en-US")} {col.unique === 1 ? "category" : "categories"} of “{col.name}”.
-          {col.unique < 2 && " A target needs at least 2 different values; pick another column."}
-          {col.unique > MAX_CLASSES &&
-            ` That is more than ${MAX_CLASSES} categories, which Fathom can't handle; treat it as numbers (regression) instead, or pick another column.`}
         </p>
       )}
       {col && task === "regression" && (
@@ -65,19 +62,7 @@ export default function TargetPicker() {
           in the same units as “{col.name}”.
         </p>
       )}
-      {col && fewValuesWarning(task, col.unique) && (
-        <p className="task task-warn">
-          “{col.name}” has only {col.unique.toLocaleString("en-US")} different values. If they are labels or groups (for
-          example 1 = low, 2 = medium, 3 = high), treat it as categories (classification) instead. Regression only makes
-          sense when the numbers are amounts, where 4 really is twice 2.
-        </p>
-      )}
-      {col && isIdLike(col, profile.rows) && (
-        <p className="task task-warn">
-          Every row has a different value in “{col.name}”, so it looks like an ID. A model can't learn anything
-          useful by predicting an ID.
-        </p>
-      )}
+      <TargetWarnings />
     </section>
   );
 }

@@ -65,7 +65,7 @@ export function useBoundaries(pca: AnyProjectPayload): BoundaryControlsState {
     busy
       ? "Boundaries wait until training or tuning finishes (Python is busy)."
       : models.length === 0
-        ? "Train models first (below), then come back to see how each one splits your data."
+        ? "Train models first, then come back to see how each one splits your data."
         : null;
 
   const load = useCallback(

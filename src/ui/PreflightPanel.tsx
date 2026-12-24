@@ -1,8 +1,10 @@
+import { useEffect, useRef, useState } from "react";
 import { runChecks } from "../data/checks";
 import { MAX_CLASSES } from "../data/profile";
 import { useStore } from "../state/store";
 import type { ColumnPlan, Finding, Severity } from "../worker/protocol";
 import RunDetails from "./RunDetails";
+import { findingLines } from "./stageLines";
 import { findingsSummary } from "./summary";
 
 const GROUPS: { severity: Severity; label: string; blurb: string }[] = [
@@ -79,6 +81,15 @@ export default function PreflightPanel() {
   const busy = useStore((s) => s.busy);
   const seed = useStore((s) => s.seed);
   const pf = useStore((s) => s.preflight);
+  // M13b: finished checks shrink to the count and one line per High or Warning finding. New checks shrink again.
+  const [openFor, setOpenFor] = useState<unknown>(null);
+  const toggleBtn = useRef<HTMLButtonElement>(null);
+  const toggled = useRef(false);
+  const showAll = openFor === pf;
+  useEffect(() => {
+    if (toggled.current) toggleBtn.current?.focus({ preventScroll: true });
+    toggled.current = false;
+  }, [showAll]);
   if (!profile || !target) return null;
 
   const running = pf.kind === "running";
@@ -88,6 +99,44 @@ export default function PreflightPanel() {
   else if (task === "classification" && col?.type === "number" && col.unique > MAX_CLASSES)
     blocked = `“${target}” has more than ${MAX_CLASSES} different values: treat it as numbers (regression), or pick another column.`;
   else if (busy) blocked = "Wait for the file to finish loading.";
+
+  const droppedNote = pf.kind === "done" && pf.droppedMissingTarget > 0 && (
+    <p className="notice">
+      {pf.droppedMissingTarget.toLocaleString("en-US")} row{pf.droppedMissingTarget === 1 ? " has" : "s have"}{" "}
+      no value in “{target}”, so {pf.droppedMissingTarget === 1 ? "it was" : "they were"} left out.
+    </p>
+  );
+  const showAllButton = (
+    <button
+      type="button"
+      ref={toggleBtn}
+      aria-expanded={showAll}
+      onClick={() => {
+        toggled.current = true;
+        setOpenFor(showAll ? null : pf);
+      }}
+    >
+      {showAll ? "Show less" : "Show all checks"}
+    </button>
+  );
+
+  if (pf.kind === "done" && !showAll) {
+    return (
+      <section className="preflight preflight-short">
+        <p className="findings-summary">{findingsSummary(pf.payload.findings)}</p>
+        {pf.payload.findings.length === 0 && <p className="hint">These checks catch common mistakes; they can't prove the data is perfect.</p>}
+        <ul className="finding-lines">
+          {findingLines(pf.payload.findings).map((f, i) => (
+            <li key={i} className={`finding finding-${f.severity}`}>
+              <strong>{f.label}:</strong> {f.title}
+            </li>
+          ))}
+        </ul>
+        {droppedNote}
+        {showAllButton}
+      </section>
+    );
+  }
 
   return (
     <section className="preflight">
@@ -99,6 +148,7 @@ export default function PreflightPanel() {
       <button type="button" className="primary" disabled={blocked !== null || running} onClick={() => void runChecks()}>
         {pf.kind === "done" ? "Check again" : "Check my data"}
       </button>
+      {pf.kind === "done" && showAllButton}
       {blocked && <span className="hint">{blocked}</span>}
 
       {pf.kind === "running" && (
@@ -113,12 +163,7 @@ export default function PreflightPanel() {
       )}
       {pf.kind === "done" && (
         <div className="preflight-result">
-          {pf.droppedMissingTarget > 0 && (
-            <p className="notice">
-              {pf.droppedMissingTarget.toLocaleString("en-US")} row{pf.droppedMissingTarget === 1 ? " has" : "s have"}{" "}
-              no value in “{target}”, so {pf.droppedMissingTarget === 1 ? "it was" : "they were"} left out.
-            </p>
-          )}
+          {droppedNote}
           {pf.task === "regression" && (
             <p className="hint regression-note">
               Checks for a number target (regression): the “rare classes” check is skipped, because a number target has no

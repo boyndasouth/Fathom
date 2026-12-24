@@ -1,6 +1,7 @@
 // Guided tour (M8a): the steps, which ones can't be shown yet (and what to do first), and the camera
 // easing. Pure, tested in tests/polish.test.ts. Tour.tsx shows the steps; scenes/TourCamera.tsx
 // moves the 3D camera.
+import type { ExploreTab } from "./exploreState";
 import { EXPLAINERS, REGRESSION_EXPLAINERS } from "./explainers";
 
 export type TourStep = {
@@ -11,12 +12,15 @@ export type TourStep = {
   body: string;
   camera?: { position: [number, number, number]; target: [number, number, number] };
   needs?: "data" | "checks" | "models" | "cloud";
+  /** M13b: the Explore tab this step is about. */
+  tab?: ExploreTab;
 };
 
 export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: "load",
-    panel: ".dropzone",
+    // The one-line version once the stage has shrunk (M13b).
+    panel: ".dropzone, .surface-line",
     title: "1. Load a table",
     body: "Drop a CSV (or a ZIP with one CSV), or press a sample dataset. Fathom reads it in this browser: nothing is uploaded. Then pick the column you want to predict.",
   },
@@ -41,6 +45,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     body: EXPLAINERS.cloud.slice(0, 2).join(" "),
     camera: { position: [1.7, 1.05, 1.75], target: [0, 0, 0] },
     needs: "checks",
+    tab: "data",
   },
   {
     id: "boundaries",
@@ -49,6 +54,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     body: EXPLAINERS.boundaries.join(" "),
     camera: { position: [0.25, 2.1, 0.55], target: [0, 0, 0] },
     needs: "cloud",
+    tab: "model",
   },
   {
     id: "errors",
@@ -57,6 +63,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     body: EXPLAINERS.errors.slice(0, 2).join(" "),
     camera: { position: [-1.35, 0.55, 1.2], target: [0, 0, 0] },
     needs: "cloud",
+    tab: "mistakes",
   },
   {
     id: "export",

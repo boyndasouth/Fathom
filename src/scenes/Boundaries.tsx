@@ -22,14 +22,13 @@ import {
   lowAgreementNote,
   regAgreementNote,
   TRANSITION_MS,
-  UMAP_NOTE,
   type BoundaryMode,
   type CellGrid,
   type CellLayout,
 } from "../data/boundary";
 import { gridFor, type BoundaryControlsState } from "./useBoundaries";
 import Explainer from "../ui/Explainer";
-import EngineNote from "../ui/EngineNote";
+import InfoTip from "../ui/InfoTip";
 
 // ---------------------------------------------------------------- 3D: boundary cells
 
@@ -261,9 +260,89 @@ function SlowProgress({ label }: { label: string }) {
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 
+/** The Model menu, shared by the "Model's boundaries" and "Mistakes" tabs. */
+export function ModelPicker({ b }: { b: BoundaryControlsState }) {
+  return (
+    <label>
+      Model{" "}
+      <select value={b.modelId ?? ""} disabled={b.blocked !== null || b.models.length === 0} onChange={(e) => b.pick(e.target.value)}>
+        {b.models.map((m, i) => (
+          <option key={m.modelId} value={m.modelId}>
+            {i + 1}. {m.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** How far the 3D picture agrees with the real model. Shown wherever the boundaries are drawn, full screen too. */
+export function Agreement({ active }: { active: BoundaryControlsState["active"] }) {
+  if (!active) return null;
+  const low = lowAgreementNote(active.agreement);
+  return (
+    <>
+      <p className="hint agreement">
+        <strong>{active.task === "regression" ? regAgreementNote(active.agreement, active.meanAbsDiff) : agreementNote(active.agreement)}.</strong>
+      </p>
+      {low && <p className="hint low-agreement">{low}</p>}
+    </>
+  );
+}
+
+export function BoundaryProgress({ b }: { b: BoundaryControlsState }) {
+  const g = gridFor(b.mode, b.fine);
+  return (
+    <>
+      {b.loading && (
+        <p className="busy" role="status">
+          Asking {b.loading} about {fmt(g ** 3)} grid points…
+        </p>
+      )}
+      {b.loading && <SlowProgress key={b.loading + g} label={b.loading} />}
+      {b.error && <p className="error">Couldn't draw the boundary: {b.error}</p>}
+    </>
+  );
+}
+
+/** The Mistakes tab's side panel: which model, and its mistakes as glowing dots. */
+export function MistakeControls({ b, unavailable, regression, wrongCount, points }: {
+  b: BoundaryControlsState;
+  unavailable: string | null;
+  regression: boolean;
+  wrongCount: number;
+  points: number;
+}) {
+  const disabled = b.blocked !== null;
+  return (
+    <div className="mistake-controls">
+      <ModelPicker b={b} />
+      {b.blocked && <p className="hint">{b.blocked}</p>}
+      {unavailable === null && (
+        <>
+          <label>
+            <input type="checkbox" checked={b.on && !disabled} disabled={disabled} onChange={(e) => b.setOn(e.target.checked)} />{" "}
+            {regression ? "Mark its largest errors in the 3D view" : "Mark its mistakes in the 3D view"}
+          </label>
+          <label>
+            <input type="checkbox" checked={b.onlyMistakes} disabled={disabled || !b.active} onChange={(e) => b.setOnlyMistakes(e.target.checked)} />{" "}
+            {regression ? "Show only the largest errors" : "Show only mistakes"}
+          </label>
+          {b.active && (
+            <p className="hint">
+              {fmt(wrongCount)} of {fmt(points)} shown rows glow. Click one to see why.
+            </p>
+          )}
+          <BoundaryProgress b={b} />
+        </>
+      )}
+    </div>
+  );
+}
+
 export function BoundaryControls({ b, unavailable, wrongCount, points, regression = false }: {
   b: BoundaryControlsState;
-  /** null in the 3D PCA view; "umap" in the UMAP view; otherwise why boundaries can't be drawn. */
+  /** Why boundaries can't be drawn here, or null. */
   unavailable: string | null;
   wrongCount: number;
   points: number;
@@ -275,10 +354,7 @@ export function BoundaryControls({ b, unavailable, wrongCount, points, regressio
     return (
       <div className="boundary-controls">
         <p className="hint">
-          <strong>{what}:</strong>{" "}
-          {unavailable === "umap"
-            ? `${regression ? "The prediction surface needs the PCA view; UMAP can't be reversed" : UMAP_NOTE}. Switch to the PCA view to see ${regression ? "it" : "them"}.`
-            : unavailable}
+          <strong>{what}:</strong> {unavailable}
         </p>
       </div>
     );
@@ -289,22 +365,12 @@ export function BoundaryControls({ b, unavailable, wrongCount, points, regressio
   return (
     <div className="boundary-controls">
       <Explainer scene="boundaries" />
-      <EngineNote modelId={b.modelId} />
       <div className="boundary-row">
         <label>
           <input type="checkbox" checked={b.on && !disabled} disabled={disabled} onChange={(e) => b.setOn(e.target.checked)} />{" "}
           {regression ? "Show the prediction surface" : "Show decision boundaries"}
         </label>
-        <label>
-          Model{" "}
-          <select value={b.modelId ?? ""} disabled={disabled || b.models.length === 0} onChange={(e) => b.pick(e.target.value)}>
-            {b.models.map((m, i) => (
-              <option key={m.modelId} value={m.modelId}>
-                {i + 1}. {m.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <ModelPicker b={b} />
         <span className="view-toggle" role="radiogroup" aria-label="Boundary style">
           {(
             [
@@ -325,10 +391,13 @@ export function BoundaryControls({ b, unavailable, wrongCount, points, regressio
             </button>
           ))}
         </span>
-        <label title={b.mode === "regions" ? "Regions mode draws every cell, so it always uses the normal grid (20 × 20 × 20)." : undefined}>
+        <label>
           <input type="checkbox" checked={b.fine && b.mode === "boundary"} disabled={disabled || b.mode === "regions"} onChange={(e) => b.setFine(e.target.checked)} />{" "}
           Finer grid (32 × 32 × 32)
         </label>
+        <InfoTip label="About the finer grid">
+          More, smaller cubes; slower to work out. Regions mode draws every cell, so it always uses the normal grid (20 × 20 × 20).
+        </InfoTip>
         <label>
           <input type="checkbox" checked={b.onlyMistakes} disabled={disabled || !active} onChange={(e) => b.setOnlyMistakes(e.target.checked)} />{" "}
           {regression ? "Show only the largest errors" : "Show only mistakes"}
@@ -337,13 +406,9 @@ export function BoundaryControls({ b, unavailable, wrongCount, points, regressio
       {b.blocked && <p className="hint">{b.blocked}</p>}
       <p className="hint boundary-note">
         <strong>{APPROX_NOTE}.</strong>{" "}
-        {active ? (
-          <strong>{active.task === "regression" ? regAgreementNote(active.agreement, active.meanAbsDiff) : agreementNote(active.agreement)}.</strong>
-        ) : (
-          "Fathom asks the model about points on a grid in this view, then maps them back to your columns."
-        )}
+        {!active && "Fathom asks the model about points on a grid in this view, then maps them back to your columns."}
       </p>
-      {active && lowAgreementNote(active.agreement) && <p className="hint low-agreement">{lowAgreementNote(active.agreement)}</p>}
+      <Agreement active={active} />
       {active && (
         <p className="hint">
           {active.task === "regression"
@@ -359,13 +424,7 @@ export function BoundaryControls({ b, unavailable, wrongCount, points, regressio
           The grid has {fmt(g ** 3)} cells; it took {(active.ms / 1000).toFixed(1)} s.
         </p>
       )}
-      {b.loading && (
-        <p className="busy" role="status">
-          Asking {b.loading} about {fmt(g ** 3)} grid points…
-        </p>
-      )}
-      {b.loading && <SlowProgress key={b.loading + g} label={b.loading} />}
-      {b.error && <p className="error">Couldn't draw the boundary: {b.error}</p>}
+      <BoundaryProgress b={b} />
     </div>
   );
 }

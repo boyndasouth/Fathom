@@ -1,4 +1,11 @@
 {
+ "_checkCodes": {
+  "_comment": "The app's check codes for this sample on pre-M13 main (c5e227a), seed 42, confirmed in the browser on 2026-12-23. preflight / leaderboard / terrain (decision tree) / cloud (PCA).",
+  "preflight": "88c2071c",
+  "leaderboard": "2ab8234f",
+  "terrain": "fb758c0f",
+  "cloud": "359891db"
+ },
  "greenhouse": {
   "preflight": {
    "findings": [],

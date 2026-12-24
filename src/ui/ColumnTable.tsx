@@ -1,5 +1,6 @@
 import type { ColumnProfile, ColumnType } from "../data/profile";
 import { useStore } from "../state/store";
+import InfoTip from "./InfoTip";
 import RunDetails from "./RunDetails";
 
 const TYPE_LABEL: Record<ColumnType, string> = {
@@ -60,10 +61,16 @@ export default function ColumnTable() {
             <tr>
               <th scope="col">Column</th>
               <th scope="col">Type</th>
-              <th scope="col" title="Share of rows with no value">Missing</th>
+              <th scope="col">
+                Missing <InfoTip label="About Missing">The share of rows with no value in this column.</InfoTip>
+              </th>
               <th scope="col">Distinct values</th>
-              <th scope="col" title="Smallest value (numbers and dates only)">Min</th>
-              <th scope="col" title="Largest value (numbers and dates only)">Max</th>
+              <th scope="col">
+                Min <InfoTip label="About Min">The smallest value (numbers and dates only).</InfoTip>
+              </th>
+              <th scope="col">
+                Max <InfoTip label="About Max">The largest value (numbers and dates only).</InfoTip>
+              </th>
               <th scope="col">Examples</th>
             </tr>
           </thead>

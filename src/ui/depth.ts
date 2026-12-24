@@ -58,6 +58,14 @@ export function lockedText(id: ZoneId, p: DepthProgress): string | null {
   return null;
 }
 
+/** The stage after this one, once it is open and this one has done its part; its "Next: …" label. */
+export function nextStage(id: ZoneId, p: DepthProgress): { id: ZoneId; label: string } | null {
+  const done: Record<ZoneId, boolean> = { surface: p.data && p.target, checks: p.checks, models: p.models, explore: p.models, export: false };
+  const next = DEPTH_ZONES[DEPTH_ZONES.findIndex((z) => z.id === id) + 1];
+  if (!next || !done[id] || lockedText(next.id, p) !== null) return null;
+  return { id: next.id, label: `Next: ${next.title.toLowerCase()}` };
+}
+
 /** The zones that are open, in order of depth. */
 export function reachedZones(p: DepthProgress): ZoneId[] {
   return DEPTH_ZONES.filter((z) => lockedText(z.id, p) === null).map((z) => z.id);

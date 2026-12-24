@@ -7,17 +7,23 @@ import {
   FOLD_CHOICES,
   fmtAmount,
   isOverfit,
-  OVERFIT_GAP,
+  overfitWhy,
   PLATT_NOTE,
   probaMismatchNote,
   rankResults,
+  rowBadges,
   rowCapNote,
+  scoreBar,
+  scoreBarNote,
+  tooGoodModelId,
 } from "../data/leaderboard";
 import { runSearch } from "../data/search";
 import { useStore } from "../state/store";
 import type { AnyModelResult, AnySearchPayload, ModelResult, RegModelResult, SearchFamily, Task } from "../worker/protocol";
+import InfoTip from "./InfoTip";
 import ResultSummary from "./ResultSummary";
 import RunDetails from "./RunDetails";
+import { ALL_METRICS, readFlag, writeFlag } from "./sessionFlag";
 import { advancedSummary } from "./summary";
 
 const fmt = (x: number | null | undefined, digits = 3) => (x === null || x === undefined ? "–" : x.toFixed(digits));
@@ -73,12 +79,10 @@ function ResultRow({ r, rank, rows, holdout }: { r: ModelResult; rank: number | 
       <th scope="row">
         {r.label}
         {isOverfit(r) && (
-          <span
-            className="badge badge-warn"
-            title={`Training-row F1 ${fmt(r.trainF1)} vs cross-validation F1 ${fmt(r.cv.f1)}: a gap over ${OVERFIT_GAP.toFixed(2)}.`}
-          >
-            Scores much better on data it has seen: may be memorising
-          </span>
+          <>
+            <span className="badge badge-warn">Scores much better on data it has seen: may be memorising</span>{" "}
+            <InfoTip label={`Why ${r.label} may be memorising`}>{overfitWhy(r)}</InfoTip>
+          </>
         )}
         {baseline && <div className="hint">No skill: the score to beat.</div>}
         <ModelNotes r={r} rows={rows} holdout={holdout} />
@@ -115,12 +119,10 @@ function RegResultRow({ r, rank, target, rows }: { r: RegModelResult; rank: numb
       <th scope="row">
         {r.label}
         {isOverfit(r) && (
-          <span
-            className="badge badge-warn"
-            title={`Training-row R² ${fmt(r.trainR2)} vs cross-validation R² ${fmt(r.cv.r2)}: a gap over ${OVERFIT_GAP.toFixed(2)}.`}
-          >
-            Scores much better on data it has seen: may be memorising
-          </span>
+          <>
+            <span className="badge badge-warn">Scores much better on data it has seen: may be memorising</span>{" "}
+            <InfoTip label={`Why ${r.label} may be memorising`}>{overfitWhy(r)}</InfoTip>
+          </>
         )}
         {baseline && <div className="hint">Always guesses the average of “{target}”. No skill: the error to beat.</div>}
         <ModelNotes r={r} rows={rows} holdout={null} />
@@ -151,17 +153,21 @@ function RegResultsTable({ results, folds, rows, target }: { results: RegModelRe
             <tr>
               <th className="num">Rank</th>
               <th>Model</th>
-              <th className="num" title={`Root mean squared error in cross-validation, in “${target}” units. Big errors count extra. 0 is perfect.`}>
-                RMSE (CV) ± spread
+              <th className="num">
+                RMSE (CV) ± spread <InfoTip label="About RMSE (CV) ± spread">Root mean squared error in cross-validation, in “{target}” units. Big errors count extra. 0 is perfect.</InfoTip>
               </th>
-              <th className="num" title="R² in cross-validation: 1 is perfect, 0 is no better than always guessing the average, below 0 is worse than that.">
-                R² (CV)
+              <th className="num">
+                R² (CV) <InfoTip label="About R² (CV)">R² in cross-validation: 1 is perfect, 0 is no better than always guessing the average, below 0 is worse than that.</InfoTip>
               </th>
-              <th className="num" title={`Mean absolute error in cross-validation: the average miss, in “${target}” units.`}>MAE (CV)</th>
-              <th className="num" title={`RMSE on the 20% of rows kept aside and never used during the search, in “${target}” units.`}>
-                RMSE on test rows
+              <th className="num">
+                MAE (CV) <InfoTip label="About MAE (CV)">Mean absolute error in cross-validation: the average miss, in “{target}” units.</InfoTip>
               </th>
-              <th className="num" title="Time for all folds plus the final fit.">Training time</th>
+              <th className="num">
+                RMSE on test rows <InfoTip label="About RMSE on test rows">RMSE on the 20% of rows kept aside and never used during the search, in “{target}” units.</InfoTip>
+              </th>
+              <th className="num">
+                Training time <InfoTip label="About Training time">Time for all folds plus the final fit.</InfoTip>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -171,6 +177,116 @@ function RegResultsTable({ results, folds, rows, target }: { results: RegModelRe
           </tbody>
         </table>
       </div>
+    </>
+  );
+}
+
+/** M13b: the short table: rank, model, the ranked score with a bar, and one badge. The rest is in the row's ⓘ. */
+function ShortTable({ results, folds, rows, holdout, task, target, tooGood }: {
+  results: AnyModelResult[];
+  folds: number;
+  rows: number | null;
+  holdout: number | null;
+  task: Task;
+  target: string;
+  tooGood: AnySearchPayload["tooGood"] | null;
+}) {
+  const ranked = rankResults(results);
+  const baseline = ranked.find((r) => r.family === "baseline" && r.status === "done");
+  const suspect = tooGood ? tooGoodModelId(results, tooGood) : null;
+  const metric = task === "regression" ? "RMSE (CV)" : "F1 (CV)";
+  return (
+    <>
+      <p className="ranked-by">
+        {task === "regression"
+          ? `Ranked by RMSE: the typical size of an error, in “${target}” units, averaged over ${folds} folds`
+          : `Ranked by F1 (macro), averaged over ${folds} folds`}
+        {rows === null ? "" : ` on ${rows.toLocaleString("en-US")} rows`}.{task === "regression" && " Lower is better."}
+      </p>
+      <div className="table-wrap">
+        <table className="columns leaderboard leaderboard-short">
+          <thead>
+            <tr>
+              <th className="num">Rank</th>
+              <th>Model</th>
+              <th>
+                {metric} <InfoTip label={`About ${metric} and the bar`}>{scoreBarNote(task, target)}</InfoTip>
+              </th>
+              <th>Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ranked.map((r, i) => {
+              const done = r.status === "done" && Boolean(r.cv);
+              const [badge, ...others] = rowBadges(r, r.modelId === suspect, rows);
+              const bar = scoreBar(r, baseline);
+              const over = done && isOverfit(r);
+              const notes = done && (over || r.modelId === suspect || r.family === "svm" || engineNote(r) !== null || rowCapNote(r, rows) !== null);
+              return (
+                <tr key={r.modelId} className={!done ? `model-${r.status}` : r.family === "baseline" ? "model-baseline" : undefined}>
+                  <td className="num">{done ? i + 1 : "–"}</td>
+                  <th scope="row">
+                    {r.label}{" "}
+                    {notes && (
+                      <InfoTip label={`About ${r.label}`}>
+                        {r.modelId === suspect && <div>{tooGood!.reason}</div>}
+                        {over && <div>{overfitWhy(r)}</div>}
+                        <ModelNotes r={r} rows={rows} holdout={holdout} />
+                      </InfoTip>
+                    )}
+                    {r.family === "baseline" && done && <div className="hint">No skill: the {task === "regression" ? "error" : "score"} to beat.</div>}
+                    {others.length > 0 && <div className="hint also">Also: {others.map((o) => o.text).join("; ")}</div>}
+                    {!done && r.note && <div className="hint model-note">{r.note}</div>}
+                  </th>
+                  <td className="score-cell">
+                    {done ? (
+                      <>
+                        <span className="score-num">{bar.label}</span>
+                        <span className="score-track" aria-hidden="true">
+                          <span className="score-fill" style={{ width: `${(bar.value * 100).toFixed(1)}%` }} />
+                        </span>
+                      </>
+                    ) : (
+                      "–"
+                    )}
+                  </td>
+                  <td>{badge && <span className={`badge row-badge badge-${badge.kind}`}>{badge.text}</span>}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+/** The short table, or every metric when asked for (remembered until the tab is closed). */
+function ResultsView(props: {
+  results: AnyModelResult[];
+  folds: number;
+  rows: number | null;
+  holdout?: number | null;
+  task: Task;
+  target: string;
+  tooGood?: AnySearchPayload["tooGood"];
+}) {
+  const [all, setAll] = useState(() => readFlag(ALL_METRICS));
+  const { tooGood = null, holdout = null, ...rest } = props;
+  return (
+    <>
+      {all ? <AnyResultsTable {...rest} holdout={holdout} /> : <ShortTable {...rest} holdout={holdout} tooGood={tooGood} />}
+      <button
+        type="button"
+        className="all-metrics"
+        aria-pressed={all}
+        onClick={() => {
+          writeFlag(ALL_METRICS, !all);
+          setAll(!all);
+        }}
+      >
+        Show all metrics
+      </button>
     </>
   );
 }
@@ -211,17 +327,21 @@ function ResultsTable({ results, folds, rows, holdout }: { results: ModelResult[
             <tr>
               <th className="num">Rank</th>
               <th>Model</th>
-              <th className="num" title="Cross-validation F1 (macro): every class counts equally. 1 is perfect.">
-                F1 (CV) ± spread
+              <th className="num">
+                F1 (CV) ± spread <InfoTip label="About F1 (CV) ± spread">Cross-validation F1 (macro): every class counts equally. 1 is perfect.</InfoTip>
               </th>
-              <th className="num" title="Share of rows predicted correctly, in cross-validation.">Accuracy</th>
-              <th className="num" title="How well the model ranks rows by class; 0.5 is guessing, 1 is perfect. Blank when it can't be computed.">
-                ROC-AUC
+              <th className="num">
+                Accuracy <InfoTip label="About Accuracy">Share of rows predicted correctly, in cross-validation.</InfoTip>
               </th>
-              <th className="num" title="F1 (macro) on the 20% of rows kept aside and never used during the search.">
-                F1 on test rows
+              <th className="num">
+                ROC-AUC <InfoTip label="About ROC-AUC">How well the model ranks rows by class; 0.5 is guessing, 1 is perfect. Blank when it can't be computed.</InfoTip>
               </th>
-              <th className="num" title="Time for all folds plus the final fit.">Training time</th>
+              <th className="num">
+                F1 on test rows <InfoTip label="About F1 on test rows">F1 (macro) on the 20% of rows kept aside and never used during the search.</InfoTip>
+              </th>
+              <th className="num">
+                Training time <InfoTip label="About Training time">Time for all folds plus the final fit.</InfoTip>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -291,11 +411,14 @@ export default function Leaderboard() {
   // M13a: the default models stay in view; the opt-in ones, folds and budget sit under "Advanced settings".
   const extras = choices.filter((c) => !c.defaultOn);
   const choice = (c: (typeof choices)[number]) => (
-    <label key={c.family} title={c.hint}>
-      <input type="checkbox" checked={chosen.has(c.family)} onChange={() => toggle(c.family)} /> {c.label}
-      {c.slowNote && <span className="hint slow-note"> ({c.slowNote})</span>}
-      {c.note && <span className="hint family-note"> ({c.note})</span>}
-    </label>
+    <span key={c.family} className="model-choice">
+      <label>
+        <input type="checkbox" checked={chosen.has(c.family)} onChange={() => toggle(c.family)} /> {c.label}
+        {c.slowNote && <span className="hint slow-note"> ({c.slowNote})</span>}
+        {c.note && <span className="hint family-note"> ({c.note})</span>}
+      </label>
+      <InfoTip label={`About ${c.label}`}>{c.hint}</InfoTip>
+    </span>
   );
   const start = () => {
     const models = FAMILY_CHOICES.map((c) => c.family).filter((f) => chosen.has(f));
@@ -360,7 +483,7 @@ export default function Leaderboard() {
           <div className="preflight-progress" role="status" aria-live="polite">
             <progress max={100} value={search.pct} /> {search.stage}… <ElapsedTimer since={search.startedAt} />
           </div>
-          {search.partials.length > 0 && <AnyResultsTable results={search.partials} folds={search.cvFolds} rows={null} task={task} target={target} />}
+          {search.partials.length > 0 && <ResultsView results={search.partials} folds={search.cvFolds} rows={null} task={task} target={target} />}
         </>
       )}
       {search.kind === "error" && (
@@ -368,18 +491,19 @@ export default function Leaderboard() {
           <p className="error" role="alert">
             Training failed: {search.message}
           </p>
-          {search.partials.length > 0 && <AnyResultsTable results={search.partials} folds={folds} rows={null} task={task} target={target} />}
+          {search.partials.length > 0 && <ResultsView results={search.partials} folds={folds} rows={null} task={task} target={target} />}
         </>
       )}
       {search.kind === "done" && (
         <>
           <TooGoodBanner tooGood={search.payload.tooGood} />
           <ResultSummary payload={search.payload} target={target} />
-          <AnyResultsTable
+          <ResultsView
             results={search.payload.results}
             folds={search.payload.cvFolds}
             rows={search.payload.searchRows}
             holdout={search.payload.holdoutRows}
+            tooGood={search.payload.tooGood}
             task={search.payload.task ?? "classification"}
             target={target}
           />

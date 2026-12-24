@@ -3,12 +3,13 @@
 // A step whose panel isn't on the page yet says what to do first. Respects prefers-reduced-motion.
 import { useEffect, useState } from "react";
 import { useStore } from "../state/store";
+import { useExploreTab } from "./exploreState";
 import { prefersReducedMotion, useTour } from "./tourState";
 import { blockedText, TOUR_STEPS, type TourProgress } from "./tourSteps";
 import { activeTask, tourStepsFor } from "../data/task";
 
 function cloudOpen(): boolean {
-  return typeof document !== "undefined" && document.querySelector(".cloud-stage canvas") !== null;
+  return typeof document !== "undefined" && document.querySelector(".cloud .cloud-stage canvas") !== null;
 }
 
 /** "Take the tour" (and "Restart the tour"). */
@@ -51,6 +52,12 @@ export default function Tour() {
   const progress: TourProgress = { data: hasFile, checks: checked, models: trained, cloud: cloud && trained };
   const blocked = blockedText(step, progress);
   const target = blocked ? null : step.panel;
+
+  // M13b: open the Explore tab the step is about.
+  const tab = blocked ? undefined : step.tab;
+  useEffect(() => {
+    if (open && tab) useExploreTab.getState().setTab(tab);
+  }, [open, tab]);
 
   // Highlight and scroll to the step's panel (once it is there).
   useEffect(() => {

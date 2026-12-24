@@ -28,21 +28,26 @@ import {
   valueLabels,
   type ClassGroup,
 } from "../data/cloud";
-import { errorSentence, largestErrors, regCellGrid } from "../data/boundary";
+import { APPROX_NOTE, errorSentence, largestErrors, regCellGrid } from "../data/boundary";
 import { fmtAmount } from "../data/leaderboard";
 import { devNoWebgl, devShowFps } from "../data/devFlags";
 import { joinText, NO_WEBGL } from "../ui/errorText";
 import { mistakeList, neighbourPoints, pointFor, regMistakeList, rowIndexMap } from "../data/errors";
-import { useStore } from "../state/store";
+import { pythonBusy, useStore } from "../state/store";
 import { maxDistance } from "../data/sonar";
 import ErrorPanel, { RegErrorPanel } from "../ui/ErrorPanel";
+import EngineNote from "../ui/EngineNote";
+import Explainer from "../ui/Explainer";
+import { cloudHint, shownTab, tabLabel, useExploreTab } from "../ui/exploreState";
+import ExploreTabs from "../ui/ExploreTabs";
+import InfoTip from "../ui/InfoTip";
 import RunDetails from "../ui/RunDetails";
 import { useTour } from "../ui/tourState";
 import Sonar from "./Sonar";
 import { createSonarUniforms, withSonar, type SonarUniforms } from "./sonarShader";
 import TourCamera from "./TourCamera";
 import type { AnyProjectPayload, CellValue, ErrorSummary, RegErrorSummary, RegProjectPayload } from "../worker/protocol";
-import { BoundaryCells, BoundaryControls, MistakeHalos } from "./Boundaries";
+import { Agreement, BoundaryCells, BoundaryControls, MistakeControls, MistakeHalos } from "./Boundaries";
 import { NeighbourLinks } from "./ErrorExplorer";
 import { TestRowStar } from "./TestRowStar";
 import { useErrorExplorer } from "./useErrorExplorer";
@@ -415,12 +420,13 @@ function Legend({ groups, hidden, onToggle, total, shown, yourRow }: {
           );
         })}
         {yourRow && (
-          <li className="legend-star" title={`The row you entered in "Test a row" (${yourRow.where})`}>
+          <li className="legend-star">
             <span className="star-swatch" style={{ color: yourRow.color }} aria-hidden="true">
               ★
             </span>
             <span className="legend-name">Your row</span>
             <span className="legend-count">predicted {yourRow.predicted}</span>
+            <InfoTip label="About your row">The row you entered in “Test a row” ({yourRow.where}).</InfoTip>
           </li>
         )}
       </ul>
@@ -480,11 +486,12 @@ function ColorBar({ reg, range, onRange, total, shown, yourRow }: {
         )}
       </fieldset>
       {yourRow && (
-        <p className="legend-star" title={`The row you entered in "Test a row" (${yourRow.where})`}>
+        <p className="legend-star">
           <span className="star-swatch" style={{ color: yourRow.color }} aria-hidden="true">
             ★
           </span>{" "}
-          Your row: predicted {yourRow.predicted}
+          Your row: predicted {yourRow.predicted}{" "}
+          <InfoTip label="About your row">The row you entered in “Test a row” ({yourRow.where}).</InfoTip>
         </p>
       )}
       <div className="legend-total">{rangeNote(shown, total)}</div>
@@ -553,7 +560,7 @@ function RowPanel({ pca, index, color, label, prediction, onClose }: {
 
 // ---------------------------------------------------------------- the scene
 
-export default function DataCloud({ pca, umap, view, onView, umapBlocked }: DataCloudProps) {
+export default function DataCloud({ pca, umap, view: pickedView, onView, umapBlocked }: DataCloudProps) {
   const seed = useStore((s) => s.seed);
   const file = useStore((s) => s.file);
   const appSampled = useStore((s) => s.sampled);
@@ -564,11 +571,20 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
   const [hover, setHover] = useState<Hover | null>(null);
   const [pinned, setPinned] = useState<number | null>(null);
-  const [showInfo, setShowInfo] = useState(false);
   const [full, setFull] = useState(false);
   const fullBtnRef = useRef<HTMLButtonElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const sonar = useMemo(() => createSonarUniforms(), []);
+
+  // M13b: three tabs around one canvas. The model tabs always use the PCA view (UMAP can't be reversed), and
+  // the canvas stays mounted: only its layers and the panel beside it change.
+  const b = useBoundaries(pca);
+  const training = useStore(pythonBusy);
+  const tabState = { trained: b.models.length > 0, training };
+  const chosenTab = useExploreTab((s) => s.tab);
+  const setTab = useExploreTab((s) => s.setTab);
+  const tab = shownTab(chosenTab, tabState);
+  const view: CloudView = tab === "data" ? pickedView : "pca";
 
   const active: CloudView = webgl && view === "umap" && umap.kind === "done" ? "umap" : "pca";
   const count = active === "umap" && umap.kind === "done" ? umap.n : pca.n;
@@ -597,9 +613,9 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
   }, [hexColors]);
 
   // Decision boundaries (M5) or the regression surface (M10b): only in the 3D PCA view.
-  const b = useBoundaries(pca);
-  const boundaryOff = !webgl ? `${reg ? "The prediction surface needs" : "Boundaries need"} 3D drawing (WebGL), which isn't available here.` : view === "umap" ? "umap" : null;
-  const shownSurface = boundaryOff === null && active === "pca" ? b.active : null;
+  const boundaryOff = !webgl ? `${reg ? "The prediction surface needs" : "Boundaries need"} 3D drawing (WebGL), which isn't available here.` : null;
+  // "Your data" shows the rows alone; the other tabs add what the model says about them.
+  const shownSurface = boundaryOff === null && tab !== "data" ? b.active : null;
   const pred = shownSurface && shownSurface.task !== "regression" ? shownSurface : null;
   const regPred = shownSurface && shownSurface.task === "regression" ? shownSurface : null;
   const onlyMistakes = shownSurface !== null && b.onlyMistakes;
@@ -706,8 +722,9 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
       const glowing = pred ? pred.pointCorrect[i] === 0 : largestSet.has(i);
       if (!glowing) return;
       exOpen({ modelId: shownSurface.modelId, rowId: pca.rowIds[i], index: i, seen: pca.split[i] === "train" }, valuesOf(i));
+      setTab("mistakes"); // the explanation is there
     },
-    [shownSurface, pred, largestSet, pca.rowIds, pca.split, exOpen, valuesOf],
+    [shownSurface, pred, largestSet, pca.rowIds, pca.split, exOpen, valuesOf, setTab],
   );
   const openMistake = useCallback(
     (m: { rowId: number; index: number | null; seen: boolean }) => {
@@ -719,13 +736,13 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
     [b.modelId, count, exOpen, valuesOf],
   );
   const links = useMemo(() => {
-    if (ex.state.kind !== "done" || active !== "pca") return null;
+    if (ex.state.kind !== "done" || tab !== "mistakes") return null;
     const p = ex.state.payload;
     return {
       origin: pointFor(p.rowId, p.rowPca, where, positions, count, center, scale),
       targets: neighbourPoints(p.neighbours, where, positions, count, center, scale),
     };
-  }, [ex.state, active, where, positions, count, center, scale]);
+  }, [ex.state, tab, where, positions, count, center, scale]);
   const labelOf = useCallback((id: string) => b.models.find((m) => m.modelId === id)?.label ?? id, [b.models]);
   const toggle = useCallback(
     (name: string) =>
@@ -777,6 +794,18 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
     return null;
   };
 
+  const rowPanel = pinnedHere !== null && (
+    <RowPanel
+      pca={pca}
+      index={pinnedHere}
+      color={hexColors[pinnedHere]}
+      label={shownLabel(pinnedHere)}
+      prediction={rowPrediction(pinnedHere)}
+      onClose={() => setPinned(null)}
+    />
+  );
+  const tabs = <ExploreTabs tab={tab} onTab={setTab} task={reg ? "regression" : "classification"} {...tabState} />;
+
   const overlays = (
     <>
       {reg ? (
@@ -790,16 +819,8 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
           {hoverRow!.toLocaleString("en-US")}
         </div>
       )}
-      {pinnedHere !== null && (
-        <RowPanel
-          pca={pca}
-          index={pinnedHere}
-          color={hexColors[pinnedHere]}
-          label={shownLabel(pinnedHere)}
-          prediction={rowPrediction(pinnedHere)}
-          onClose={() => setPinned(null)}
-        />
-      )}
+      {/* Beside the view, or on it in full screen. */}
+      {full && rowPanel}
       {showFps && webgl && (
         <span className="cloud-fps" ref={fpsRef}>
           – fps
@@ -823,9 +844,7 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
           {VIEW_LABEL[v]}
         </button>
       ))}
-      <button type="button" className="info" aria-expanded={showInfo} aria-label="What is the difference?" title={VIEW_INFO} onClick={() => setShowInfo((s) => !s)}>
-        ⓘ
-      </button>
+      <InfoTip label="What is the difference between the two views?">{VIEW_INFO}</InfoTip>
     </div>
   );
 
@@ -850,135 +869,167 @@ export default function DataCloud({ pca, umap, view, onView, umapBlocked }: Data
     </>
   );
 
+  const rowsFrom = (
+    <>
+      {sampleNote}
+      {sampleNote && appSampled && ". "}
+      {appSampled && file && `Fathom loaded a sample of this file (${file.rows.toLocaleString("en-US")} rows in total).`}
+    </>
+  );
+  const caption =
+    tab === "model" ? (
+      boundaryOff ? (
+        "The Mistakes tab works without 3D."
+      ) : !shownSurface ? (
+        `Tick “${reg ? "Show the prediction surface" : "Show decision boundaries"}” to see what this model would predict across the view.`
+      ) : (
+        `Glowing dots are the ${reg ? "rows with the largest errors" : "rows this model gets wrong"}. Click one to see why.`
+      )
+    ) : tab === "mistakes" ? (
+      ex.state.kind === "done"
+        ? "White lines join the explained row to its 5 most similar training rows; faint outlines mark rows that aren't among the drawn points. Similar in all columns; they may look far apart in this 3D squeeze."
+        : "Pick a mistake below to see it here, with the training rows most like it."
+    ) : active === "pca" ? (
+      <>
+        Each axis is a direction in your data; the % says how much of the spread between rows it captures. Together they keep{" "}
+        {Math.round(kept * 100)}% of the spread.
+      </>
+    ) : (
+      <>
+        The axes have no meaning, and neither do distances between groups: only which points sit close together does.{" "}
+        {capNote && <strong>{capNote} (to keep layout time under 30 s).</strong>}
+      </>
+    );
+
   return (
     <div className="cloud">
-      <div className="cloud-toolbar">
-        {/* Hidden (not removed) while full-screen, so the page under it keeps its layout. */}
-        <div style={full ? { visibility: "hidden" } : undefined}>{viewToggle}</div>
-        {showInfo && <p className="hint view-info">{VIEW_INFO}</p>}
-        {view === "pca" || !webgl ? (
-          <p className="hint">
-            <strong>{VIEW_LABEL.pca}.</strong> Each axis is a direction in your data; the % says how much of the spread
-            between rows it captures. Together they keep {Math.round(kept * 100)}% of the spread.
-          </p>
-        ) : (
-          <p className="hint">
-            <strong>{VIEW_LABEL.umap}.</strong> The axes have no meaning, and neither do distances between groups:
-            only which points sit close together does. {capNote && <strong>{capNote} (to keep layout time under 30 s).</strong>}
-          </p>
-        )}
-        {view === "umap" && webgl && umap.kind === "running" && (
-          <div className="preflight-progress" role="status" aria-live="polite">
-            <progress max={100} value={umap.pct} /> Laying out the UMAP view: {umap.stage}… (showing the PCA view meanwhile)
+      {/* True on every tab, so above them. */}
+      <div className="cloud-above">
+        <p>
+          <strong>{VIEW_LABEL[active]}</strong>
+          {(sampleNote || appSampled) && <span className="hint sample-note"> · {rowsFrom}</span>}
+        </p>
+        <EngineNote modelId={b.modelId} />
+      </div>
+      {/* Hidden (not removed) while full-screen, so the page under it keeps its layout. */}
+      <div style={full ? { visibility: "hidden" } : undefined}>{tabs}</div>
+      <div role="tabpanel" aria-label={tabLabel(tab, reg ? "regression" : "classification")}>
+        <div className="cloud-grid">
+          <div className="cloud-main">
+            {!webgl ? (
+              flat(devNoWebgl() ? `3D is switched off for testing (?nowebgl=1). ${joinText(NO_WEBGL)}` : joinText(NO_WEBGL))
+            ) : (
+              <SceneBoundary fallback={(msg) => flat(`3D drawing failed to start (${msg}).`)}>
+                <div
+                  className={full ? "cloud-stage cloud-full" : "cloud-stage"}
+                  role={full ? "dialog" : undefined}
+                  aria-modal={full ? true : undefined}
+                  aria-label={full ? "3D view of your rows, full screen" : undefined}
+                >
+                  <Canvas
+                    frameloop="demand"
+                    dpr={[1, 1.5]}
+                    camera={{ position: [1.1, 0.75, 1.25], fov: 45, near: 0.01, far: 20 }}
+                    style={{ height: full ? "100%" : CANVAS_HEIGHT, background: "transparent" }}
+                    gl={{ antialias: true, powerPreference: "default" }}
+                  >
+                    <ambientLight intensity={1.4} />
+                    <directionalLight position={[2, 3, 4]} intensity={1.6} />
+                    <Points key={active} positions={positions} count={count} colors={colors} visible={visible} radius={radius} sonar={sonar} />
+                    <Sonar uniforms={sonar} pingKey={active} pulseKey={pulseKey} maxRadius={cloudRadius} />
+                    <Marker positions={positions} index={hoverHere?.index ?? null} radius={radius} color="#ffffff" />
+                    <Marker positions={positions} index={pinnedHere} radius={radius * 1.3} color="#ffffff" />
+                    {active === "pca" && <Axes labelRefs={axisLabelRefs} />}
+                    {tab === "model" && pred && <BoundaryCells key={pred.gridSize} payload={pred} mode={b.mode} classColors={classColors} center={center} scale={scale} />}
+                    {tab === "model" && regGrid && <BoundaryCells key={regGrid.grid.gridSize} payload={regGrid.grid} mode={b.mode} classColors={regGrid.colors} center={center} scale={scale} />}
+                    {shownSurface && <MistakeHalos positions={positions} wrong={wrong} radius={radius} />}
+                    {links && <NeighbourLinks origin={links.origin} targets={links.targets} radius={radius} />}
+                    {starXyz && <TestRowStar xyz={starXyz} color={starColor} radius={radius} />}
+                    <Picker positions={positions} visible={visible} onHover={onHover} onPick={onPick} />
+                    <OrbitControls makeDefault enableDamping={false} />
+                    <TourCamera />
+                    {showFps && <FpsCounter target={fpsRef} />}
+                  </Canvas>
+                  {active === "pca" &&
+                    axisLabels.map((label, i) => (
+                      <span key={i} className="axis-label" ref={(el) => void (axisLabelRefs.current[i] = el)}>
+                        {label}
+                      </span>
+                    ))}
+                  {overlays}
+                  {full ? (
+                    <div className="cloud-fullbar">
+                      {tabs}
+                      {tab === "data" ? viewToggle : <span className="hint">{VIEW_LABEL.pca}</span>}
+                      {tab === "model" && shownSurface && <span className="hint">{APPROX_NOTE}.</span>}
+                {tab === "model" && <Agreement active={shownSurface} />}
+                      {view === "umap" && umap.kind === "running" && (
+                        <span className="hint" role="status">
+                          Laying out the UMAP view: {umap.pct.toFixed(0)}%
+                        </span>
+                      )}
+                      <button type="button" ref={closeBtnRef} onClick={() => setFull(false)}>
+                        Close full screen (Esc)
+                      </button>
+                    </div>
+                  ) : (
+                    <button type="button" ref={fullBtnRef} className="cloud-expand" onClick={() => setFull(true)}>
+                      Full-screen view
+                    </button>
+                  )}
+                </div>
+              </SceneBoundary>
+            )}
+            <p className="hint cloud-caption">{caption}</p>
           </div>
+          <div className="cloud-side">
+              {!full && rowPanel}
+              {tab === "data" && (
+                <>
+                  <div style={full ? { visibility: "hidden" } : undefined}>{viewToggle}</div>
+                  {view === "umap" && webgl && umap.kind === "running" && (
+                    <div className="preflight-progress" role="status" aria-live="polite">
+                      <progress max={100} value={umap.pct} /> Laying out the UMAP view: {umap.stage}… (showing the PCA view meanwhile)
+                    </div>
+                  )}
+                  {view === "umap" && webgl && umap.kind === "idle" && umapBlocked && <p className="hint">{umapBlocked} Showing the PCA view meanwhile.</p>}
+                  {view === "umap" && umap.kind === "error" && <p className="error">The UMAP view failed: {umap.message}</p>}
+                  <p className="hint">{cloudHint(reg !== null)}</p>
+                  <Explainer scene="cloud" />
+                </>
+              )}
+              {tab === "model" && <BoundaryControls b={b} unavailable={boundaryOff} wrongCount={wrong.length} points={count} regression={reg !== null} />}
+              {tab === "mistakes" && <MistakeControls b={b} unavailable={boundaryOff} wrongCount={wrong.length} points={count} regression={reg !== null} />}
+          </div>
+        </div>
+        {tab === "mistakes" && mistakes && (
+          <ErrorPanel
+            explorer={ex}
+            list={mistakes}
+            errors={exModel?.errors as ErrorSummary | undefined}
+            modelId={b.modelId}
+            labelOf={labelOf}
+            boundaryOn={exPoints !== null}
+            onOpen={openMistake}
+          />
         )}
-        {view === "umap" && webgl && umap.kind === "idle" && umapBlocked && <p className="hint">{umapBlocked} Showing the PCA view meanwhile.</p>}
-        {view === "umap" && umap.kind === "error" && <p className="error">The UMAP view failed: {umap.message}</p>}
-        <BoundaryControls b={b} unavailable={boundaryOff} wrongCount={wrong.length} points={count} regression={reg !== null} />
-        <RunDetails>
-          {count.toLocaleString("en-US")} points · seed {seed} · cloud check code {checkCode} (the same data and seed
-          always give the same code)
-        </RunDetails>
-        {(sampleNote || appSampled) && (
-          <p className="hint sample-note">
-            {sampleNote}
-            {sampleNote && appSampled && ". "}
-            {appSampled && file && `Fathom loaded a sample of this file (${file.rows.toLocaleString("en-US")} rows in total).`}
-          </p>
+        {tab === "mistakes" && regMistakes && reg && (
+          <RegErrorPanel
+            explorer={ex}
+            list={regMistakes}
+            errors={exModel?.errors as RegErrorSummary | undefined}
+            modelId={b.modelId}
+            labelOf={labelOf}
+            surfaceOn={exRegPoints !== null}
+            targetName={reg.targetName}
+            onOpen={openMistake}
+          />
         )}
       </div>
-
-      {!webgl ? (
-        flat(devNoWebgl() ? `3D is switched off for testing (?nowebgl=1). ${joinText(NO_WEBGL)}` : joinText(NO_WEBGL))
-      ) : (
-        <SceneBoundary fallback={(msg) => flat(`3D drawing failed to start (${msg}).`)}>
-          <div
-            className={full ? "cloud-stage cloud-full" : "cloud-stage"}
-            role={full ? "dialog" : undefined}
-            aria-modal={full ? true : undefined}
-            aria-label={full ? "3D view of your rows, full screen" : undefined}
-          >
-            <Canvas
-              frameloop="demand"
-              dpr={[1, 1.5]}
-              camera={{ position: [1.1, 0.75, 1.25], fov: 45, near: 0.01, far: 20 }}
-              style={{ height: full ? "100%" : CANVAS_HEIGHT, background: "transparent" }}
-              gl={{ antialias: true, powerPreference: "default" }}
-            >
-              <ambientLight intensity={1.4} />
-              <directionalLight position={[2, 3, 4]} intensity={1.6} />
-              <Points key={active} positions={positions} count={count} colors={colors} visible={visible} radius={radius} sonar={sonar} />
-              <Sonar uniforms={sonar} pingKey={active} pulseKey={pulseKey} maxRadius={cloudRadius} />
-              <Marker positions={positions} index={hoverHere?.index ?? null} radius={radius} color="#ffffff" />
-              <Marker positions={positions} index={pinnedHere} radius={radius * 1.3} color="#ffffff" />
-              {active === "pca" && <Axes labelRefs={axisLabelRefs} />}
-              {pred && <BoundaryCells key={pred.gridSize} payload={pred} mode={b.mode} classColors={classColors} center={center} scale={scale} />}
-              {regGrid && <BoundaryCells key={regGrid.grid.gridSize} payload={regGrid.grid} mode={b.mode} classColors={regGrid.colors} center={center} scale={scale} />}
-              {shownSurface && <MistakeHalos positions={positions} wrong={wrong} radius={radius} />}
-              {links && <NeighbourLinks origin={links.origin} targets={links.targets} radius={radius} />}
-              {starXyz && <TestRowStar xyz={starXyz} color={starColor} radius={radius} />}
-              <Picker positions={positions} visible={visible} onHover={onHover} onPick={onPick} />
-              <OrbitControls makeDefault enableDamping={false} />
-              <TourCamera />
-              {showFps && <FpsCounter target={fpsRef} />}
-            </Canvas>
-            {active === "pca" &&
-              axisLabels.map((label, i) => (
-                <span key={i} className="axis-label" ref={(el) => void (axisLabelRefs.current[i] = el)}>
-                  {label}
-                </span>
-              ))}
-            {overlays}
-            {full ? (
-              <div className="cloud-fullbar">
-                {viewToggle}
-                {view === "umap" && umap.kind === "running" && (
-                  <span className="hint" role="status">
-                    Laying out the UMAP view: {umap.pct.toFixed(0)}%
-                  </span>
-                )}
-                <button type="button" ref={closeBtnRef} onClick={() => setFull(false)}>
-                  Close full screen (Esc)
-                </button>
-              </div>
-            ) : (
-              <button type="button" ref={fullBtnRef} className="cloud-expand" onClick={() => setFull(true)}>
-                Full-screen view
-              </button>
-            )}
-          </div>
-        </SceneBoundary>
-      )}
-      {ex.state.kind === "done" && (
-        <p className="hint">
-          {active === "pca"
-            ? "White lines join the explained row to its 5 most similar training rows; faint outlines mark rows that aren't among the drawn points. Similar in all columns; they may look far apart in this 3D squeeze."
-            : "Lines to the similar rows are drawn in the PCA view only."}
-        </p>
-      )}
-      {b.models.length > 0 && mistakes && (
-        <ErrorPanel
-          explorer={ex}
-          list={mistakes}
-          errors={exModel?.errors as ErrorSummary | undefined}
-          modelId={b.modelId}
-          labelOf={labelOf}
-          boundaryOn={exPoints !== null}
-          onOpen={openMistake}
-        />
-      )}
-      {b.models.length > 0 && regMistakes && reg && (
-        <RegErrorPanel
-          explorer={ex}
-          list={regMistakes}
-          errors={exModel?.errors as RegErrorSummary | undefined}
-          modelId={b.modelId}
-          labelOf={labelOf}
-          surfaceOn={exRegPoints !== null}
-          targetName={reg.targetName}
-          onOpen={openMistake}
-        />
-      )}
+      <RunDetails>
+        {count.toLocaleString("en-US")} points · seed {seed} · cloud check code {checkCode} (the same data and seed
+        always give the same code)
+      </RunDetails>
     </div>
   );
 }

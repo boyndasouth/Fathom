@@ -182,3 +182,67 @@ export function searchCheckCode(p: AnySearchPayload): string {
   const results = p.results.map(({ fitSeconds: _t, ...rest }) => rest);
   return fnv1a(JSON.stringify({ results, cvFolds: p.cvFolds, searchRows: p.searchRows, tooGood: p.tooGood }));
 }
+
+// ---- M13b: the short leaderboard (score bar and one badge per row).
+
+const clamp01 = (x: number) => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
+
+/**
+ * The bar and the number of a finished model's ranked score. Classification: CV F1 on a fixed 0–1 scale.
+ * Regression: the share of the guessing error removed (1 − CV RMSE ÷ the baseline's), with the RMSE as the
+ * number. A model worse than the baseline, or a regression run without one, gets an empty bar.
+ */
+export function scoreBar(r: AnyModelResult, baseline: AnyModelResult | undefined): { value: number; label: string } {
+  if (r.task === "regression") {
+    const base = baseline?.task === "regression" ? baseline.cv?.rmse : undefined;
+    return { value: r.cv && base ? clamp01(1 - r.cv.rmse / base) : 0, label: fmtAmount(r.cv?.rmse) };
+  }
+  return { value: clamp01(r.cv?.f1 ?? 0), label: r.cv ? r.cv.f1.toFixed(3) : "–" };
+}
+
+/** What the bar means, for its ⓘ. */
+export function scoreBarNote(task: Task, target: string): string {
+  return task === "regression"
+    ? `RMSE is the typical size of an error in cross-validation, in “${target}” units; lower is better. The bar shows how much of the guessing error the model removes: empty is no better than always guessing the average, full is no error at all.`
+    : "F1 (macro) in cross-validation: every class counts equally. The bar runs from 0 to 1, where 1 is perfect.";
+}
+
+export type BadgeKind = "too_good" | "failed" | "skipped" | "overfit" | "capped" | "tfjs";
+export interface RowBadge {
+  kind: BadgeKind;
+  text: string;
+}
+
+/** Every badge a row has earned, most important first. `searchRows` (null while training) decides the row cap. */
+export function rowBadges(r: AnyModelResult, tooGood: boolean, searchRows: number | null = null): RowBadge[] {
+  const done = r.status === "done";
+  const cap = r.params.maxRows;
+  const all: (RowBadge | false)[] = [
+    tooGood && { kind: "too_good", text: "Too good to be true?" },
+    r.status === "failed" && { kind: "failed", text: "Failed" },
+    r.status === "skipped_budget" && { kind: "skipped", text: "Skipped: time budget" },
+    done && isOverfit(r) && { kind: "overfit", text: "May be memorising" },
+    done && rowCapNote(r, searchRows) !== null && { kind: "capped", text: `Trained on ${Number(cap).toLocaleString("en-US")} rows` },
+    done && engineNote(r) !== null && { kind: "tfjs", text: "TensorFlow.js copy" },
+  ];
+  return all.filter((b): b is RowBadge => b !== false);
+}
+
+/** The one badge a row shows; the rest are named in small text and explained in the row's ⓘ. */
+export function primaryBadge(r: AnyModelResult, tooGood: boolean, searchRows: number | null = null): RowBadge | null {
+  return rowBadges(r, tooGood, searchRows)[0] ?? null;
+}
+
+/** The model the "too good to be true" verdict is about: its reason starts with the model's name. */
+export function tooGoodModelId(results: readonly AnyModelResult[], tooGood: AnySearchPayload["tooGood"]): string | null {
+  if (!tooGood.flagged) return null;
+  const models = rankResults(results).filter((r) => r.status === "done" && r.family !== "baseline");
+  return (models.find((r) => tooGood.reason.startsWith(`${r.label} `)) ?? models[0])?.modelId ?? null;
+}
+
+/** Why a row says "May be memorising", with its two scores. */
+export function overfitWhy(r: AnyModelResult): string {
+  const f = (x: number | undefined) => (x === undefined ? "–" : x.toFixed(3));
+  const [name, train, cv] = r.task === "regression" ? ["R²", r.trainR2, r.cv?.r2] : ["F1", r.trainF1, r.cv?.f1];
+  return `Scores much better on data it has seen, so it may be memorising: ${name} ${f(train)} on training rows against ${f(cv)} in cross-validation (a gap over ${OVERFIT_GAP.toFixed(2)}).`;
+}

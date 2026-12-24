@@ -1,16 +1,13 @@
 import { useEffect } from "react";
 import { getDb } from "./data/duckdb";
 import { useStore } from "./state/store";
-import ColumnTable from "./ui/ColumnTable";
-import Dropzone from "./ui/Dropzone";
 import ExplorePanel from "./ui/ExplorePanel";
 import ExportPanel from "./ui/ExportPanel";
 import OfflinePanel, { UpdateBanner } from "./ui/OfflinePanel";
 import Leaderboard from "./ui/Leaderboard";
 import TunePanel from "./ui/TunePanel";
 import PreflightPanel from "./ui/PreflightPanel";
-import SizeWarning from "./ui/SizeWarning";
-import TargetPicker from "./ui/TargetPicker";
+import SurfaceStage from "./ui/SurfaceStage";
 import { startPython, stopPython } from "./worker/client";
 import { devFail } from "./data/devFlags";
 import EngineStatus from "./ui/EngineStatus";
@@ -26,9 +23,6 @@ const CAPABILITY = capabilityProblem({
 });
 
 export default function App() {
-  const busy = useStore((s) => s.busy);
-  const error = useStore((s) => s.error);
-
   // Python worker: start once per mount, terminate on unmount (StrictMode mounts twice in dev).
   // It warms up in the background while the user reads the profile. A watchdog offers
   // "Try again" if loading stalls (see worker/client.ts).
@@ -73,20 +67,7 @@ export default function App() {
             <EngineStatus />
           )}
 
-          <Dropzone />
-          {busy && (
-            <p className="busy" role="status">
-              {busy}
-            </p>
-          )}
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-          <SizeWarning />
-          <TargetPicker />
-          <ColumnTable />
+          <SurfaceStage />
         </DepthZone>
         <DepthZone id="checks">
           <PreflightPanel />

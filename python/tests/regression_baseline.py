@@ -26,6 +26,12 @@ FIXTURE = ROOT / "tests" / "fixtures" / "regression-baseline.json"
 SAMPLE = ("public/samples/greenhouse-yield.csv", "yield_kg_m2")
 SEED = 42
 DEFAULT_MODELS = ["logreg", "tree", "gboost", "forest"]
+# Which of the app's check codes is which, for this sample (JSON has no comments, so they are data).
+CHECK_CODES = {
+    "_comment": "The app's check codes for this sample on pre-M13 main (c5e227a), seed 42, confirmed in the browser "
+                "on 2026-12-23. preflight / leaderboard / terrain (decision tree) / cloud (PCA).",
+    "preflight": "88c2071c", "leaderboard": "2ab8234f", "terrain": "fb758c0f", "cloud": "359891db",
+}
 
 
 def _drop_times(result: dict) -> dict:
@@ -63,5 +69,5 @@ def capture() -> dict:
 
 if __name__ == "__main__":
     FIXTURE.parent.mkdir(parents=True, exist_ok=True)
-    FIXTURE.write_text(json.dumps({"greenhouse": capture()}, indent=1) + "\n", encoding="utf-8")
+    FIXTURE.write_text(json.dumps({"_checkCodes": CHECK_CODES, "greenhouse": capture()}, indent=1) + "\n", encoding="utf-8")
     print(f"wrote {FIXTURE}")

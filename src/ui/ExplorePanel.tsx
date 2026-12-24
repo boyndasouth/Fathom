@@ -2,12 +2,14 @@
 // The 3D code (three.js) is loaded only when the user opens this panel.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { UMAP_MAX_POINTS } from "../data/cloud";
+import { activeTask } from "../data/task";
 import type { CloudView, UmapState } from "../scenes/DataCloud";
 import { pythonBusy, useStore, type PreflightState } from "../state/store";
 import { newJobId, runJob } from "../worker/client";
 import { isAnyProjectPayload, type AnyProjectPayload, type ProjectMethod } from "../worker/protocol";
 import { runUmap, type UmapRun } from "../worker/umapClient";
 import Explainer from "./Explainer";
+import { cloudHint, useExploreTab } from "./exploreState";
 
 const DataCloud = lazy(() => import("../scenes/DataCloud"));
 
@@ -30,6 +32,7 @@ function Explorer() {
   const seed = useStore((s) => s.seed);
   const worker = useStore((s) => s.workerStatus);
   const training = useStore(pythonBusy);
+  const regression = useStore(activeTask) === "regression";
   const [pca, setPca] = useState<PcaState>({ kind: "idle" });
   const [umap, setUmap] = useState<UmapState>({ kind: "idle" });
   const [view, setView] = useState<CloudView>("pca");
@@ -38,6 +41,7 @@ function Explorer() {
 
   useEffect(() => {
     alive.current = true;
+    useExploreTab.getState().setTab("data"); // new checks start at the first tab
     return () => {
       alive.current = false;
       umapRun.current?.cancel();
@@ -101,12 +105,19 @@ function Explorer() {
     });
   }, [view, pca, startUmap]);
 
+  const intro = (
+    <>
+      <p className="hint">{cloudHint(regression)}</p>
+      <Explainer scene="cloud" />
+    </>
+  );
   if (pca.kind === "idle" || pca.kind === "error") {
     let blocked: string | null = null;
     if (worker.kind !== "ready") blocked = "Python isn't ready.";
     else if (training) blocked = "Wait for training or tuning to finish (Python is busy).";
     return (
       <>
+        {intro}
         <button type="button" className="primary" disabled={blocked !== null} onClick={() => void open()}>
           Explore your data
         </button>
@@ -146,11 +157,6 @@ export default function ExplorePanel() {
   if (pf.kind !== "done") return null;
   return (
     <section className="explore-panel">
-      <p className="hint">
-        Every dot is one of your rows, coloured by its {pf.task === "regression" ? "target value (dark blue is low, yellow is high)" : "target class"}.
-        Drag to turn the view, scroll to zoom, hover a dot to see what it is, and click it to see the whole row.
-      </p>
-      <Explainer scene="cloud" />
       <Explorer key={runId(pf)} />
     </section>
   );
